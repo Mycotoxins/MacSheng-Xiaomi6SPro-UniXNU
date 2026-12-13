@@ -2,9 +2,11 @@
 
 [English](README.md)
 
-为搭载高通SM8550的小米平板6S Pro 12.4（代号`sheng`）提供设备支持。设备配置选用[UniXNU-sm8550-common](https://github.com/UniXNU/UniXNU-sm8550-common)。同一分支可以构建所有系统配置，通过`--os 17|26|27`选择目标。目前主要维护27系列配置。
+本分支的改动专为在小米平板6S Pro 12.4（`sheng`）上运行macOS而开发。主要测试环境为国行12GiB机型上的macOS 27.3（`26C5035r`）。
 
-本分支主要面向运行macOS 27.3（`26C5035r`）的国行12GiB机型。下文以上游[`UniXNU/UniXNU-sheng`](https://github.com/UniXNU/UniXNU-sheng)的`639d6a0`版本为对照。
+该平板搭载高通SM8550。设备配置选用[UniXNU-sm8550-common](https://github.com/UniXNU/UniXNU-sm8550-common)。同一分支可以构建所有系统配置，通过`--os 17|26|27`选择目标。目前主要维护27系列配置。
+
+下文以上游[`UniXNU/UniXNU-sheng`](https://github.com/UniXNU/UniXNU-sheng)的`639d6a0`版本为对照。
 
 ## 本分支的改动
 

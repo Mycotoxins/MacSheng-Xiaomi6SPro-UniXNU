@@ -2,14 +2,16 @@
 
 [简体中文](README.zh-CN.md)
 
-Device support for Xiaomi Pad 6S Pro 12.4, codename `sheng`, with Qualcomm
-SM8550. The device profile selects
+This fork develops changes specifically for running macOS on the Xiaomi Pad
+6S Pro 12.4 (`sheng`). The primary test target is macOS 27.3 (`26C5035r`)
+on the China-market 12 GiB model.
+
+The tablet uses Qualcomm SM8550. The device profile selects
 [UniXNU-sm8550-common](https://github.com/UniXNU/UniXNU-sm8550-common). One
 branch builds every OS profile; `--os 17|26|27` picks the target (the 27
 profile is the one under active maintenance).
 
-This fork focuses on macOS 27.3 (`26C5035r`) on the China-market 12 GiB
-model. The comparison below uses
+The comparison below uses
 [`UniXNU/UniXNU-sheng`](https://github.com/UniXNU/UniXNU-sheng) at `639d6a0`
 as its upstream baseline.
 
