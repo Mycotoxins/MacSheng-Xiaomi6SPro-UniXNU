@@ -541,6 +541,13 @@ reference = "package/KeyboardProbe.cpp"
 result = "A successful MiAuth Init write defers duplicate requests until the token write or a five-second deadline. Detach and controller reload clear the deadline. In the kbtimeline diagnostic boot 373676c1, the second request arrived 47 ms after the first Init, resulting in two challenges and one token. The first touchpad report followed the next handshake about 120 s later."
 
 [[area.evidence]]
+kind = "device"
+reference = "package/KeyboardProbe.cpp"
+revision = "7ca91c62135b4006b325d56e4b5828b48f268ca0"
+command = "fastboot boot test-05-keyboard-fix.img; sysctl -b kern.unixnu_prev_log; python3 scripts/read-sheng-log.py --prev kbfix.raw --expected-tag kbfix"
+result = "On 2026-12-13, China 12 GiB sheng running macOS 27.3 booted local image 601c489e with the keyboard patch in this revision. Capture kbfix-6c586ee2 recorded two initial requests, one Init write, one challenge and one successful token write. Touchpad and keyboard reports followed in the same handshake session, and the user reported input response within ten seconds of the login screen. The capture ended after 203 seconds."
+
+[[area.evidence]]
 kind = "source"
 reference = "https://github.com/UniXNU/ShengHidInput/commit/183fcc26714edfcb21ea48559b03a3a03cb7f3c5"
 result = "The component gitlink follows the PR author-email correction (6f5024509b4a to 183fcc26714e). Both component commits have the identical file tree; only commit identity/ancestry changed. No functional or hardware qualification change is claimed."
