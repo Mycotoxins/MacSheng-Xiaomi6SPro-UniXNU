@@ -190,6 +190,7 @@ struct armcpu_sleep_stats {uint32_t phase, entries, spurious, last_intid, last_r
                            uint32_t masked, ticks, unarmed;};
 extern volatile struct armcpu_sleep_stats armcpu_sleep_stats __attribute__((weak_import));
 extern volatile int32_t native_keyboard_stats[17] __attribute__((weak_import));
+extern uint64_t native_keyboard_boot_events[32] __attribute__((weak_import));
 extern volatile int32_t native_keyboard_accel[4] __attribute__((weak_import));
 extern volatile int32_t native_keyboard_hid_stats[6] __attribute__((weak_import));
 extern volatile int32_t native_keyboard_touch_range[4] __attribute__((weak_import));
@@ -894,6 +895,19 @@ static size_t compose(char *out, size_t cap, uint32_t slot, unsigned now) {
       snprintf(row + n, sizeof row - (size_t)n, " tp=x%d-%d,y%d-%d", native_keyboard_touch_range[0], native_keyboard_touch_range[1],
                native_keyboard_touch_range[2], native_keyboard_touch_range[3]);
     at = put(out, at, cap, row, sizeof row);
+  }
+  if (&native_keyboard_boot_events) {
+    for (unsigned first = 0; first < 32; first += 8) {
+      char row[192] = "KT";
+      size_t length = 2;
+      for (unsigned index = first; index < first + 8; ++index) {
+        uint64_t event = __atomic_load_n(&native_keyboard_boot_events[index], __ATOMIC_ACQUIRE);
+        if (!event) continue;
+        length += snprintf(row + length, sizeof row - length, " %u:%x/%d",
+                           (unsigned)(event >> 32), (unsigned)((event >> 16) & 0xffff), (int)(int16_t)event);
+      }
+      if (length > 2) at = put(out, at, cap, row, sizeof row);
+    }
   }
   if (&native_devauth_stats && native_devauth_stats[0]) {
     char row[180];

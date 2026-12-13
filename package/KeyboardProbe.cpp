@@ -64,6 +64,7 @@ extern "C" const uint32_t native_keyboard_firmware_size;
 // [11] I2C failures, [12] engine interrupts, [13] last I2C error | its M_IRQ status << 8, [14] commands sent, [15] authentication
 // requests | other frames << 16, [16] touching palms sent as lifted
 extern "C" {volatile int32_t native_keyboard_stats[17];}
+extern "C" {uint64_t native_keyboard_boot_events[32];}
 // 1 while the lid hall sensor sees the cover closed over the screen; the macOS touchscreen drops its reports then (TouchLid.h). Written
 // only once the thread serves the cover (stage 7), so a cover that never comes up leaves it 0 and the touchscreen as it was.
 extern "C" {volatile uint32_t native_keyboard_lid_closed;}
@@ -99,6 +100,7 @@ constexpr uint32_t kRcg = 0x1e148;
 constexpr uint32_t kSeIntid = 32 + 583, kTlmmIntid = 32 + 208;
 constexpr unsigned kStatusPin = 56, kSleepPin = 57, kResetPin = 58, kSdaPin = 60, kSclPin = 61, kIrqPin = 62, kLidPin = 171, kTabletPin = 172;
 constexpr uint32_t kDebounceMs = 15, kHallPollMs = 1000;
+constexpr uint32_t kAuthHandshakeMs = 5000;
 // TLMM per pin (pinctrl-sm8550.c): CTL bits 1:0 pull (1 down, 3 up), 5:2 function, 8:6 drive, 9 output enable; IO bit 0 in, bit 1 out;
 // INTR_CFG bit 0 enable, 1 polarity, 3:2 detection (1 rising, 3 both), 4 raw status, 7:5 target (3 the application processor);
 // INTR_STATUS bit 0, acknowledged with 0.
@@ -121,6 +123,13 @@ void wr32(uintptr_t base, uint32_t reg, uint32_t value) {
 uint32_t ioRd(void *ctx, uint32_t reg) {return rd32(reinterpret_cast<uintptr_t>(ctx), reg);}
 void ioWr(void *ctx, uint32_t reg, uint32_t value) {wr32(reinterpret_cast<uintptr_t>(ctx), reg, value);}
 uint64_t nowMs() {uint64_t ns; absolutetime_to_nanoseconds(mach_absolute_time(), &ns); return ns / 1000000;}
+uint32_t keyboardBootEventCount;
+void recordBootEvent(unsigned event, int detail = 0) {
+    const uint32_t slot = __atomic_fetch_add(&keyboardBootEventCount, 1, __ATOMIC_RELAXED);
+    if (slot >= sizeof native_keyboard_boot_events / sizeof native_keyboard_boot_events[0]) return;
+    const uint64_t record = (nowMs() << 32) | (static_cast<uint64_t>(event) << 16) | static_cast<uint16_t>(detail);
+    __atomic_store_n(&native_keyboard_boot_events[slot], record, __ATOMIC_RELEASE);
+}
 uint64_t deadlineMs(uint32_t ms) {uint64_t d; clock_interval_to_deadline(ms, kMillisecondScale, &d); return d;}
 void stage(int step) {native_keyboard_stats[0] = step;}
 bool fail(int step, int32_t detail) {native_keyboard_stats[1] = detail; native_keyboard_stats[0] = -step; return false;}
@@ -159,7 +168,9 @@ struct Keyboard {
     volatile uint32_t authTokenReady;
     uint32_t authTokenEpoch;
     uint32_t authEpoch;
+    uint64_t authHandshakeDeadline;
     bool authThreadStarted;
+    bool firstKeyboardReport, firstTouchpadReport;
 };
 Keyboard *gKb;
 volatile uint32_t gWake;      // the thread's event
@@ -260,8 +271,9 @@ bool control(uint8_t command, uint8_t value) {
     return ok;
 }
 
-bool sendAuthCmd(const uint8_t *out, uint32_t n) {
+bool sendAuthCmd(unsigned command, const uint8_t *out, uint32_t n) {
     const bool ok = n && writeBuffer(out, n);
+    recordBootEvent(command, ok ? 0 : -1);
     if (ok) bump(14);
     return ok;
 }
@@ -288,7 +300,9 @@ void kbAuthThread(void *, wait_result_t) {
         memcpy(challenge, kb->authReqChallenge, sizeof challenge);
         const uint32_t epoch = kb->authTokenEpoch;
         int rc = -1;
+        recordBootEvent(0x140);
         if (&sheng_devauth_offline_token) rc = sheng_devauth_offline_token(uid, challenge, token);
+        recordBootEvent(0x141, rc);
         if (rc == 0) {
             memcpy(kb->authToken, token, sizeof token);
             __atomic_store_n(&kb->authTokenReady, epoch, __ATOMIC_RELEASE);
@@ -552,6 +566,7 @@ void detachCover() {
     kb->attached = false;
     kb->service.statePending = false;
     kb->authUidValid = false;
+    kb->authHandshakeDeadline = 0;
     ++kb->authEpoch;
     if (!kb->authEpoch) kb->authEpoch = 1;
     __atomic_store_n(&kb->authTokenReady, 0, __ATOMIC_RELEASE);
@@ -651,7 +666,15 @@ bool handleFrame() {
     case Wn8030Keyboard: case Wn8030Consumer: case Wn8030Touchpad:
         if (kb->hid && kb->inputEnabled) {
             uint8_t touchpad[WN8030_TOUCHPAD_REPORT];
+            if (f.kind == Wn8030Keyboard && !kb->firstKeyboardReport) {
+                kb->firstKeyboardReport = true;
+                recordBootEvent(0x205);
+            }
             if (f.kind == Wn8030Touchpad) {
+                if (!kb->firstTouchpadReport) {
+                    kb->firstTouchpadReport = true;
+                    recordBootEvent(0x206);
+                }
                 for (uint32_t i = 0; i < WN8030_TOUCHPAD_FINGERS; ++i) {
                     const uint8_t *finger = f.report + 2 + 6 * i;
                     if (!(finger[0] & 1u)) continue;
@@ -679,15 +702,19 @@ bool handleFrame() {
         break;
     case Wn8030AuthRequest:
         bump(15);
+        recordBootEvent(0x24, f.auth_state);
         if (&sheng_devauth_offline_token && (f.auth_state == 0x00u || f.auth_state == 0x01u || f.auth_state == 0x64u) &&
+            nowMs() >= kb->authHandshakeDeadline &&
             !__atomic_load_n(&kb->authBusy, __ATOMIC_ACQUIRE)) {
             uint8_t out[1 + WN8030_COMMAND_BYTES];
             const uint32_t n = wn8030_auth_init(out);
-            sendAuthCmd(out, n);
+            kb->authUidValid = false;
+            if (sendAuthCmd(0x131, out, n)) kb->authHandshakeDeadline = nowMs() + kAuthHandshakeMs;
         }
         break;
     case Wn8030AuthInit:
         bump(15);
+        recordBootEvent(0x31);
         if (&sheng_devauth_offline_token && f.auth_uid) {
             static const uint8_t kKeyMeta[WN8030_AUTH_KEY_META_BYTES] = {0x00, 0x00, 0x00, 0x02};
             static const uint8_t kChallenge[WN8030_AUTH_CHALLENGE_BYTES] = {
@@ -698,11 +725,12 @@ bool handleFrame() {
             kb->authUidValid = true;
             uint8_t out[1 + WN8030_COMMAND_BYTES];
             const uint32_t n = wn8030_auth_s3t1(out, kKeyMeta, kChallenge);
-            sendAuthCmd(out, n);
+            sendAuthCmd(0x132, out, n);
         }
         break;
     case Wn8030AuthChallenge:
         bump(15);
+        recordBootEvent(0x32);
         if (&sheng_devauth_offline_token && kb->authUidValid && f.auth_challenge) {
             startAuthWorker();
             if (kb->authThreadStarted && __atomic_exchange_n(&kb->authBusy, 1, __ATOMIC_ACQ_REL) == 0) {
@@ -726,6 +754,7 @@ bool recoverController() {
     Keyboard *kb = gKb;
     releaseInputs();
     kb->authUidValid = false;
+    kb->authHandshakeDeadline = 0;
     ++kb->authEpoch;
     if (!kb->authEpoch) kb->authEpoch = 1;
     __atomic_store_n(&kb->authTokenReady, 0, __ATOMIC_RELEASE);
@@ -805,7 +834,9 @@ void serve() {
         if (readyEpoch && readyEpoch == kb->authEpoch) {
             uint8_t out[1 + WN8030_COMMAND_BYTES];
             const uint32_t n = wn8030_auth_s5t1(out, kb->authToken);
-            sendAuthCmd(out, n);
+            sendAuthCmd(0x133, out, n);
+            kb->authUidValid = false;
+            kb->authHandshakeDeadline = 0;
         }
         kb->service.step(io);
         const uint64_t next = kb->service.deadline(nowMs(), io.irqs());
