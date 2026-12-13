@@ -36,11 +36,9 @@
 
 `ShengUfs`包含设备的存储和持久化策略。`ShengHidInput`和`ShengNovatekTouch`负责输入集成。`QcomGeniSpi`提供共享SPI控制器接口。`Ath12kWifi`通过板级PCIe、MSI、DMA及网络接口提供Wi-Fi协议栈。载荷卷大小为208MiB。设备选择sRGB显示属性并请求120Hz显示时序。
 
-## 开发记录
+## 技术资料
 
-每次修改子系统时，请维护[porting.toml](porting.toml)。它记录硬件、配置、操作步骤、发现、证据和验收标准。[设备页面](https://unixnu.com/devices/sheng)会呈现这份记录。维护者和智能体遵循[同一份指南](https://unixnu.com/porting/records)。必需的`Porting record`持续集成检查会验证记录结构、组件覆盖情况，以及代码变更是否附有更新的发现或证据。
-
-本仓库维护ShengUfs、ShengHidInput、ShengNovatekTouch和ShengPreflight子模块。共享组件来自所选配置及UniXNU组件目录。修改存储资源或策略前，请先阅读[UFS指南](https://unixnu.com/porting/ufs)。
+[移植记录](porting.toml)介绍本分支涉及的硬件、子系统配置和测试结果。[上游设备页面](https://unixnu.com/devices/sheng)汇总了`sheng`的支持情况。
 
 ## 构建
 
