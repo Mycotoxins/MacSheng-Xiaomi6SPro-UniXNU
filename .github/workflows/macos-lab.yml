@@ -12,7 +12,7 @@ on:
       root_storage:
         description: Build the userdata root image
         type: boolean
-        default: true
+        default: false
       export_build_inputs:
         description: Export cached XNU objects and the SDK for a local build
         type: boolean
@@ -63,8 +63,8 @@ jobs:
       - name: Check out firmware sources
         uses: actions/checkout@v4
         with:
-          repository: UniXNU/uefi-sheng
-          ref: 4e782bdcb040f3e5b1754b7f11f28a75e1a98871
+          repository: lvmixj/uefi-sheng
+          ref: addfb9e4ca0ae96720cf3ebbe5a0247a77849e48
           path: uefi-sheng
           submodules: false
       - uses: actions/setup-python@v5
@@ -130,6 +130,7 @@ jobs:
           import hashlib, os, subprocess
           from pathlib import Path
           version = subprocess.check_output(['xcodebuild', '-version']) + subprocess.check_output(['xcrun', '--sdk', 'iphoneos', '--show-sdk-version'])
+          version += Path('device/scripts/apply-12g-ram-patches.py').read_bytes()
           version += Path('UniXNU/patches/xnu-12377/native-4k-bootstrap-capacity.patch').read_bytes()
           key = 'sheng-macos27-kernel-v1-' + hashlib.sha256(version).hexdigest()[:16]
           with Path(os.environ['GITHUB_OUTPUT']).open('a') as output:
@@ -146,6 +147,50 @@ jobs:
             UniXNU/out/sheng/macos-27.3-26C5035r/sheng_macos/tree/.cache/xnu-work
             UniXNU/out/sheng/macos-27.3-26C5035r/sheng_macos/tree/.cache/fakeroot
             UniXNU/out/sheng/macos-27.3-26C5035r/sheng_macos/tree/build/xnu
+      - name: Prepare verified OTA UEFI input and enable the 12 GiB layout
+        env:
+          OTA_FIRMWARE_URL: https://github.com/XiaomiFirmwareUpdaterReleases/firmware_xiaomi_sheng/releases/download/stable-29.09.2026/fw_sheng_sheng_global-ota_full-OS3.0.305.0.WNXMIXM-user-16.0-3204ae8732.zip
+          OTA_FIRMWARE_SHA256: 9d6c5426986b365c95f30eece54d1829fd9624dc8062caed9cab04ee6bfcfe42
+          OTA_UEFI_SHA256: f1355be3c076bce49378305254f43c6b74aa2fa5a01da1a162c630a69473c648
+        run: |
+          archive="$RUNNER_TEMP/sheng-ota-firmware.zip"
+          curl --fail --silent --show-error --location --retry 3 --max-time 300 \
+            --max-filesize 96598990 --proto '=https' --proto-redir '=https' \
+            --output "$archive" "$OTA_FIRMWARE_URL"
+          echo "$OTA_FIRMWARE_SHA256  $archive" | shasum -a 256 -c -
+          python3 - "$archive" <<'PYTHON'
+          import hashlib
+          import json
+          import os
+          from pathlib import Path
+          import sys
+          import zipfile
+
+          cache = Path('device/.cache/firmware/sheng')
+          inputs = cache / 'porting-inputs'
+          inputs.mkdir(parents=True, exist_ok=True)
+          with zipfile.ZipFile(sys.argv[1]) as archive:
+              uefi = archive.read('firmware-update/uefi.img')
+          digest = hashlib.sha256(uefi).hexdigest()
+          if digest != os.environ['OTA_UEFI_SHA256']:
+              raise SystemExit('OTA UEFI SHA-256 mismatch')
+          (inputs / 'uefi.elf').write_bytes(uefi)
+          (cache / 'porting-inputs.json').write_text(json.dumps({
+              'source_url': os.environ['OTA_FIRMWARE_URL'],
+              'archive_sha256': os.environ['OTA_FIRMWARE_SHA256'],
+              'selected': [{'file': 'uefi.elf', 'sha256': digest}],
+          }, indent=2) + '\n')
+
+          board = Path('device/board.toml')
+          text = board.read_text()
+          source = '"scripts/download-sheng-firmware.py", "scripts/extract-sheng-firmware.py --delete-archive", '
+          adt = '["os_overrides"."macos-27.3-26C5035r"."payload"."adt"]\n'
+          if text.count(source) != 1 or text.count(adt) != 1 or 'owned_memory_max_size' in text:
+              raise SystemExit('Expected unique fastboot preflight and macOS ADT configuration')
+          board.write_text(text.replace(source, '', 1).replace(
+              adt, adt + '"owned_memory_max_size" = "0x280000000"\n', 1))
+          PYTHON
+          python3 device/scripts/apply-12g-ram-patches.py --uefi uefi-sheng --unixnu UniXNU --device device
       - name: Pin Ath12kWifi FreeBSD checkout
         run: |
           python3 - <<'PYTHON'
@@ -217,7 +262,6 @@ jobs:
           cp uefi-sheng/Build/shengPkg/DEBUG_CLANGPDB/FV/SILICIUM_UEFI.fd artifacts/
           MTOOLS_SKIP_CHECK=1 mcopy -i artifacts/payload.img '::/EFI/UniXNU/Payloads/kernel.macho.adt' artifacts/kernel.macho.adt
           (cd artifacts && shasum -a 256 SILICIUM_UEFI.fd kernel.macho.adt kernel.macho payload.img boot.img > SHA256SUMS)
-          cp "$target/runtime/data.dbr" artifacts/
           cp "$target/tree/build/prime-list.txt" "$target/tree/build/prime-list.json" artifacts/
           if [ "$BUILD_ROOT_STORAGE" = true ]; then
             cp "$target/userdata/userdata-root.json" artifacts/
@@ -265,14 +309,11 @@ jobs:
             UniXNU/out/sheng/macos-27.3-26C5035r/sheng_macos/tree/.cache/xnu-work
             UniXNU/out/sheng/macos-27.3-26C5035r/sheng_macos/tree/.cache/fakeroot
             UniXNU/out/sheng/macos-27.3-26C5035r/sheng_macos/tree/build/xnu
-      - name: Package optional China ABL boot image
-        id: cn-boot
-        continue-on-error: true
+      - name: Package China ABL boot image for 12 GiB
         shell: bash
         env:
           SHENG_CN_BOOT_DONOR_SHA256: 6d96d27af98c4c2aeb6c0ca7015bf3d5e9001745cfbc16aa4e9ac3982b9a39c0
         run: |
-          trap 'echo "::warning::China ABL boot image skipped; the standard artifacts were already uploaded."' ERR
           donor="$RUNNER_TEMP/sheng-cn-donor.img"
           curl --fail --silent --show-error --location --retry 3 --max-time 180 --max-filesize 16777216 \
             --proto '=https' --proto-redir '=https' --output "$donor.xz" \
@@ -291,12 +332,11 @@ jobs:
           python3 device/scripts/package-sheng-cn-boot.py artifacts/boot.img "$donor" \
             artifacts/SILICIUM_UEFI.fd artifacts-cn/boot-cn12g.img --donor-sha256 "$SHENG_CN_BOOT_DONOR_SHA256" --max-bytes "$limit"
           (cd artifacts-cn && shasum -a 256 boot-cn12g.img > SHA256SUMS)
-      - name: Upload optional China ABL boot image
-        if: steps.cn-boot.outcome == 'success'
-        continue-on-error: true
+      - name: Upload China ABL boot image
         uses: actions/upload-artifact@v4
         with:
           name: sheng-macos-27-cn12g
           path: artifacts-cn/
           compression-level: 0
-          retention-days: 1
+          retention-days: 7
+          if-no-files-found: error

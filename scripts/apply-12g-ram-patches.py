@@ -278,6 +278,12 @@ def patch_wifi(files, root):
     end = '\n    }\n    native_ufs_extra_stream = 0x80000000U | extraReport[0];'
     assert text.count(begin) == text.count(end) == 1, f'{path}: expected unique Wi-Fi DMA block'
     block = text.split(begin, 1)[1].split(end, 1)[0]
+    cleanup = ('\n    } else {\n'
+               '      if (buffer) buffer->release ();\n'
+               '      if (tables) tables->release ();')
+    if block.endswith(cleanup):
+        end = cleanup + end
+        block = block.removesuffix(cleanup)
     publish_anchor = '      // The CPU reaches the buffer through a second mapping'
     atos = r'''      constexpr uint32_t expectedPages = kExtraBlocks * kBlock / 4096;
       uint32_t tested = 0, faults = 0, wrong = 0, failure = 0;
