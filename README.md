@@ -1,10 +1,32 @@
 # UniXNU sheng
 
+[简体中文](README.zh-CN.md)
+
 Device support for Xiaomi Pad 6S Pro 12.4, codename `sheng`, with Qualcomm
 SM8550. The device profile selects
 [UniXNU-sm8550-common](https://github.com/UniXNU/UniXNU-sm8550-common). One
 branch builds every OS profile; `--os 17|26|27` picks the target (the 27
 profile is the one under active maintenance).
+
+This fork focuses on macOS 27.3 (`26C5035r`) on the China-market 12 GiB
+model. The comparison below uses
+[`UniXNU/UniXNU-sheng`](https://github.com/UniXNU/UniXNU-sheng) at `639d6a0`
+as its upstream baseline.
+
+## Changes in this fork
+
+| Area | Change |
+| --- | --- |
+| Memory | Extends the high-memory window to 10 GiB on the 12 GiB model. The [matching UEFI fix](https://github.com/lvmixj/uefi-sheng/commit/54b23397f7fb41c590f22d7f6891f1584f42fe77) preserves the reserved range that faults on access. A 12 GiB tablet reported 11.408 GiB usable memory. |
+| Touchscreen | Integrates the Novatek common-mode noise guard and HID touch-release retry. The display standby path checks the touch controller after wake. |
+| Focus Pen | Integrates [upstream PR #163](https://github.com/UniXNU/UniXNU-sheng/pull/163) for the Xiaomi Focus Pen M80p, including magnetic-dock pairing, BLE pressure and button input, and the macOS status app. The tablet reported nonzero pen pressure and the user confirmed pen input. See the [pen guide](scripts/pen/README.md). |
+| Keyboard cover | Adds tap-to-click and three-finger gestures on macOS. The startup fix coalesces duplicate authentication requests while the first handshake is in progress. On the tested tablet, the cover responded within 10 seconds of the login screen, down from about 100 seconds. |
+| Power and display | Integrates [upstream PR #183](https://github.com/UniXNU/UniXNU-sheng/pull/183) for display standby and power tuning, plus local charging and CPU changes. |
+
+The boot image must match the installed macOS root and its Data seed. Build
+with the matching UEFI and your own inputs. Device-specific images include the
+platform seed and are kept outside this public fork. The [porting record](porting.toml)
+holds subsystem evidence and test limits.
 
 ## Structure
 
