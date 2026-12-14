@@ -25,7 +25,8 @@ Scope: China-market 12 GiB `sheng`, macOS 27.3 (`26C5035r`).
 | Photos quit at launch even after the CGL fix | The Photos/Tungsten display view falls back to SDR for the unsupported extended-range format. | Photos opens without the extended-range format crash. |
 | Preview briefly showed a blurred screenshot, then went black | Preview uses Core Image's built-in alpha clamp instead of the failing legacy shader path. | Screenshots display normally. PNG, transparent PNG and JPEG open correctly. |
 | AirDrop could not discover the tablet | Corrected Wi-Fi P2P request routing and AWDL activation. | iPhone discovery and file transfer to the tablet work. |
-| Weather quit when loading its animated background | Weather's background layer falls back to a supported SDR pixel format. | Weather opens without the background rendering crash. |
+| Weather quit when loading its animated background | Weather's background layer falls back to a supported SDR pixel format. | Weather opens and displays normally without crashing. |
+| App Store / Apple ID | FairPlay / VMM-hide process filtering and compatibility support. | App Store sign-in, app downloads and installation work. |
 
 ## Known issues
 
@@ -35,7 +36,6 @@ Scope: China-market 12 GiB `sheng`, macOS 27.3 (`26C5035r`).
 | Apps grid missing third-party apps | **Not fixed.** Third-party apps can appear in Spotlight search while missing from the Apps grid. |
 | System sleep and wake | System sleep is not functional in this configuration. Display standby is separate. |
 | AirDrop first pairing | First-time pairing can stall at code confirmation. Reverse-direction transfers are not verified. |
-| App Store | End-to-end sign-in, download and installation are not verified. |
 | iPhone Mirroring | Not verified; distinct from AirDrop and AirPlay. |
 
 See the [macOS integration and test notes](integration/macos27/README.md)
