@@ -644,6 +644,12 @@ result = "The keyboard integration compiles and links into the macOS 27.3 kernel
 
 [[area.evidence]]
 kind = "host"
+reference = "package/KeyboardCover.cpp"
+command = "python3 scripts/check-keyboard-cover-host.py && python3 scripts/check-wn8030-host.py"
+result = "Integrated native Apple Multitouch trackpad (MTCompactV7, report ID 0x31) in KeyboardCover.cpp and Wn8030.c while preserving serialized cover authentication; check-keyboard-cover-host.py (5,200 iPadOS / 8,187 macOS) and check-wn8030-host.py (2,655 checks) PASS."
+
+[[area.evidence]]
+kind = "host"
 reference = "https://github.com/UniXNU/UniXNU-sheng/commit/9890389dd7c7a1ec0f7dcdab62cb979fd2bb0cbe"
 revision = "9890389dd7c7a1ec0f7dcdab62cb979fd2bb0cbe"
 command = "scripts/package.sh --os macos-27"
@@ -1055,6 +1061,12 @@ kind = "source"
 reference = "integration/macos27/README.md"
 result = "The Ath12kWifi gitlink and the country getter export match the board's actual packed driver interface."
 
+[[area.evidence]]
+kind = "host"
+reference = "package/WifiNet.cpp"
+command = "python3 scripts/prepare-macos27-upstream.py --core ../UniXNU --uefi ../uefi-sheng --stage /tmp/stage-check-macos27"
+result = "Integrated opt-in platform-sleep radio-off and MHI M3 suspend/resume (kern.unixnu_wifi_sleep_off=0..2 with weak_import fallback), preserved _nw_wifi_m3_request/_nw_wifi_m3_state in scripts/build-ath12k-wifi.py, and staged Ath12kWifi PR #20 in integration/macos27/ath12k-pr20-mhi-m3.patch."
+
 [[area]]
 id = "audio"
 status = "implemented"
@@ -1105,6 +1117,12 @@ result = "ShengAudio.driver builds and passes strict code signature verification
 kind = "source"
 reference = "integration/macos27/README.md"
 result = "The local, previously used platform sources provide the board microphone state and sleep quiesce hooks."
+
+[[area.evidence]]
+kind = "host"
+reference = "hal/ShengAudioPlugIn.c"
+command = "python3 scripts/check-audioreach-host.py && python3 scripts/check-gpr-host.py && python3 scripts/check-cs35l43-host.py"
+result = "Integrated low-latency macOS CoreAudio support (1 ms ADSP periods, dynamic period/buffer telemetry in ShengAudioAbi.h and AudioProbe.cpp); check-audioreach-host.py (182), check-gpr-host.py (37), and check-cs35l43-host.py (225) PASS."
 
 [[area]]
 id = "power"
@@ -1220,6 +1238,12 @@ result = "Added IOPM ShengPowerPolicy controller, ShengSleep quiesce/wake hooks 
 kind = "source"
 reference = "integration/macos27/README.md"
 result = "The matching battery, charge-limit, keyboard and sleep hooks are versioned. Tested on Linux without changing Mach-O weak-import and constant-section attributes."
+
+[[area.evidence]]
+kind = "host"
+reference = "package/ShengSleep.cpp"
+command = "python3 scripts/check-power-policy-host.py && python3 scripts/check-sheng-sleep-host.py"
+result = "Integrated ArmCpu PSCI deep-sleep hypervisor watchdog suspend/resume (armcpu_sleep_register_deep, kern.unixnu_sleep_psci) and PoC cache cleaning; check-power-policy-host.py (8,440+44) and check-sheng-sleep-host.py (467 checks + sheng-psci-idle.patch check) PASS."
 
 [[area]]
 id = "packaging"
@@ -1676,6 +1700,12 @@ kind = "source"
 reference = "integration/macos27/README.md"
 result = "The integration recipe records the effective macOS source pins and the hardware test that is still outstanding."
 
+[[area.evidence]]
+kind = "host"
+reference = "patches/xnu-12377/sheng-psci-idle.patch"
+command = "python3 scripts/prepare-macos27-upstream.py --core ../UniXNU --uefi ../uefi-sheng --stage /tmp/stage-check-macos27 && python3 scripts/check-sheng-sleep-host.py"
+result = "Added sleep-hook PoC cache cleaning to patches/xnu-12377/sheng-psci-idle.patch and staged UniXNU #372/#373, AdrenoMetal #87-#90, ArmCpu #10/#11, and Ath12kWifi #20 cleanly."
+
 [[area]]
 id = "arm64e-os"
 status = "planned"
@@ -1768,6 +1798,12 @@ result = "Added XNU PSCI CPU_SUSPEND idle enter/resume hooks with timer migratio
 kind = "source"
 reference = "integration/macos27/README.md"
 result = "The integration recipe records the effective macOS source pins and the hardware test that is still outstanding."
+
+[[area.evidence]]
+kind = "host"
+reference = "patches/xnu-12377/sheng-psci-idle.patch"
+command = "python3 scripts/prepare-macos27-upstream.py --core ../UniXNU --uefi ../uefi-sheng --stage /tmp/stage-check-macos27 && python3 scripts/check-sheng-sleep-host.py"
+result = "Added sleep-hook PoC cache cleaning to patches/xnu-12377/sheng-psci-idle.patch and staged UniXNU #372/#373, AdrenoMetal #87-#90, ArmCpu #10/#11, and Ath12kWifi #20 cleanly."
 
 [[area]]
 id = "video"

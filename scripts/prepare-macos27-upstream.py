@@ -59,6 +59,8 @@ def prepare(source_core, source_uefi, stage):
     clone_at(source_core, core, LOCK["core"], local=True)
     clone_at(source_uefi, uefi, LOCK["uefi"], local=True)
     apply(core, "core-build.patch")
+    apply(core, "core-pr372-kqueue-wl-discover-only.patch")
+    apply(core, "core-pr373-darwin26-syscalls.patch")
     git(core, "submodule", "update", "--init", "--depth=1", "--", "drivers/AdrenoMetal")
     metal = core / "drivers/AdrenoMetal"
     require_equal(git(metal, "rev-parse", "HEAD"), LOCK["core_modules"]["drivers/AdrenoMetal"],
@@ -67,16 +69,27 @@ def prepare(source_core, source_uefi, stage):
     apply(metal, "adreno-metal-photos-sdr.patch")
     apply(metal, "adreno-metal-preview-alpha.patch")
     apply(metal, "adreno-metal-weather-sdr.patch")
+    apply(metal, "adreno-metal-pr87-function-constant.patch")
+    apply(metal, "adreno-metal-pr88-caps-selectors.patch")
+    apply(metal, "adreno-metal-pr89-reflection-cache.patch")
+    apply(metal, "adreno-metal-pr90-sandbox-ir3-cache.patch")
     options = ["--device", str(DEVICE), "--os", "macos-27.3-26C5035r", "--uefi", str(uefi)]
     for name, revision in LOCK["companions"].items():
         repo = stage / name
         clone_at(f"https://github.com/UniXNU/{name}.git", repo, revision)
         if name == "GopFramebuffer":
             apply(repo, "gop-fence.patch")
+        elif name == "ArmCpu":
+            apply(repo, "armcpu-pr10-debugger-wake.patch")
+            apply(repo, "armcpu-pr11-psci-deep-sleep.patch")
         options += ["--local-module", f"driver:{name}={repo}"]
+    ath12k = stage / "Ath12kWifi"
+    clone_at("https://github.com/UniXNU/Ath12kWifi.git", ath12k, LOCK["ath12k"])
+    apply(ath12k, "ath12k-pr20-mhi-m3.patch")
+    options += ["--local-module", f"driver:Ath12kWifi={ath12k}"]
     (stage / "build-inputs.json").write_text(json.dumps({
         "unixnu": str(core / "unixnu"), "options": options, "rustflags": LOCK["rustflags"],
-        "core": LOCK["core"], "uefi": LOCK["uefi"],
+        "core": LOCK["core"], "uefi": LOCK["uefi"], "ath12k": str(ath12k),
     }, indent=2) + "\n")
     print(f"Prepared isolated sources: {stage / 'build-inputs.json'}")
 

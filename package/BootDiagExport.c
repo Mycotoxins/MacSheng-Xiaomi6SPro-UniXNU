@@ -249,6 +249,8 @@ extern int sheng_thermal_row(unsigned idx, char *buf, size_t cap) __attribute__(
 extern volatile int32_t sheng_sleep_stats[8] __attribute__((weak_import));
 extern volatile int32_t native_buttons_stats[10] __attribute__((weak_import));
 extern int armcpu_stats_row(unsigned idx, char *buf, size_t cap) __attribute__((weak_import));
+extern volatile uint32_t armcpu_sleep_deep[8] __attribute__((weak_import));
+extern volatile int32_t boot_reset_wdt_sleep[3] __attribute__((weak_import));
 extern volatile uint32_t native_backlight_bl_en[6] __attribute__((weak_import));
 extern int sheng_display_standby_diag_row(unsigned idx, char *buf, size_t cap) __attribute__((weak_import));
 extern size_t native_ufs_stats_text(char *buf, size_t cap) __attribute__((weak_import));
@@ -319,6 +321,41 @@ static int unixnu_disp_standby SYSCTL_HANDLER_ARGS {
 static const char d_disp_standby[] BDE_DC = "Opt-in display pipeline standby mode (0=off, 1=audit, 2=soft, 3=clkgate)";
 SYSCTL_PROC(_kern, OID_AUTO, unixnu_disp_standby, CTLTYPE_INT | CTLFLAG_RW | CTLFLAG_LOCKED,
             NULL, 0, unixnu_disp_standby, "I", d_disp_standby);
+
+extern int armcpu_sleep_psci_control(int set, uint32_t value) __attribute__((weak_import));
+static int unixnu_sleep_psci SYSCTL_HANDLER_ARGS {
+#pragma unused(arg1, arg2)
+  if (!&armcpu_sleep_psci_control) return ENOTSUP;
+  const int auth = unixnu_require_root(req);
+  if (auth) return auth;
+  int value = armcpu_sleep_psci_control(0, 0);
+  if (value < 0) return ENOTSUP;
+  const int error = sysctl_handle_int(oidp, &value, 0, req);
+  if (error || !req->newptr) return error;
+  if (value < 0) return EINVAL;
+  return armcpu_sleep_psci_control(1, (uint32_t)value) < 0 ? ENOMEM : 0;
+}
+static const char d_sleep_psci[] BDE_DC = "Platform sleep deep wait PSCI power_state (0=WFI, 0x41000044=cluster power collapse)";
+SYSCTL_PROC(_kern, OID_AUTO, unixnu_sleep_psci, CTLTYPE_INT | CTLFLAG_RW | CTLFLAG_LOCKED,
+            NULL, 0, unixnu_sleep_psci, "I", d_sleep_psci);
+
+extern volatile uint32_t sheng_wifi_sleep_off_enabled __attribute__((weak_import));
+extern volatile uint32_t sheng_wifi_sleep_stats[6] __attribute__((weak_import));
+static int unixnu_wifi_sleep_off SYSCTL_HANDLER_ARGS {
+#pragma unused(arg1, arg2)
+  if (!&sheng_wifi_sleep_off_enabled) return ENOTSUP;
+  const int auth = unixnu_require_root(req);
+  if (auth) return auth;
+  int value = (int)__atomic_load_n(&sheng_wifi_sleep_off_enabled, __ATOMIC_ACQUIRE);
+  const int error = sysctl_handle_int(oidp, &value, 0, req);
+  if (error || !req->newptr) return error;
+  if (value < 0 || value > 2) return EINVAL;
+  __atomic_store_n(&sheng_wifi_sleep_off_enabled, (uint32_t)value, __ATOMIC_RELEASE);
+  return 0;
+}
+static const char d_wifi_sleep_off[] BDE_DC = "Wi-Fi across platform sleep (0=keep, 1=radio off, 2=also MHI M3)";
+SYSCTL_PROC(_kern, OID_AUTO, unixnu_wifi_sleep_off, CTLTYPE_INT | CTLFLAG_RW | CTLFLAG_LOCKED,
+            NULL, 0, unixnu_wifi_sleep_off, "I", d_wifi_sleep_off);
 
 static int unixnu_charge_limit SYSCTL_HANDLER_ARGS {
 #pragma unused(oidp, arg1, arg2)
@@ -450,6 +487,21 @@ static int unixnu_disp_diag SYSCTL_HANDLER_ARGS {
     const volatile int32_t *bs = &native_buttons_stats ? native_buttons_stats : NULL;
     DD_PUT(f_slp, sheng_sleep_stats[0], sheng_sleep_stats[1], sheng_sleep_stats[2], sheng_sleep_stats[3],
            sheng_sleep_stats[6], sheng_sleep_stats[7], bs ? bs[0] : 0, bs ? bs[1] : 0, bs ? bs[2] : 0);
+  }
+  if (&armcpu_sleep_deep && armcpu_sleep_deep[0] != 0u) {
+    static const char f_sdp[] BDE_DC =
+      "[sleep psci] state=0x%x att=%u pd=%u inl=%u err=%u rc=%d tick_refused=%u src=%u wdt_off=%d wdt_on=%d wdt_rc=%d\n";
+    const volatile int32_t *ws = &boot_reset_wdt_sleep ? boot_reset_wdt_sleep : NULL;
+    DD_PUT(f_sdp, armcpu_sleep_deep[0], armcpu_sleep_deep[1], armcpu_sleep_deep[2], armcpu_sleep_deep[3], armcpu_sleep_deep[4],
+           (int32_t)armcpu_sleep_deep[5], armcpu_sleep_deep[6], armcpu_sleep_deep[7], ws ? ws[0] : 0, ws ? ws[1] : 0, ws ? ws[2] : 0);
+  }
+  if (&sheng_wifi_sleep_stats && &sheng_wifi_sleep_off_enabled &&
+      (sheng_wifi_sleep_off_enabled != 0u || sheng_wifi_sleep_stats[0] != 0u)) {
+    static const char f_wsl[] BDE_DC =
+      "[wifi sleep] en=%u off=%u on=%u already_off=%u now_off=%u m3=%u m3_last=%d\n";
+    DD_PUT(f_wsl, sheng_wifi_sleep_off_enabled, sheng_wifi_sleep_stats[0], sheng_wifi_sleep_stats[1],
+           sheng_wifi_sleep_stats[2], sheng_wifi_sleep_stats[3], sheng_wifi_sleep_stats[4],
+           (int32_t)sheng_wifi_sleep_stats[5]);
   }
   if (&armcpu_stats_row) {
     char crow[256];

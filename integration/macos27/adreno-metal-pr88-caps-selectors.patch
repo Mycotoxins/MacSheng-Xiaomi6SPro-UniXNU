@@ -1,0 +1,137 @@
+diff --git a/NativeBridgeMetalFrontend.mm b/NativeBridgeMetalFrontend.mm
+index b0e4293..ed3cffe 100644
+--- a/NativeBridgeMetalFrontend.mm
++++ b/NativeBridgeMetalFrontend.mm
+@@ -6104,6 +6104,8 @@ @interface NBDeviceMethods : NSObject
+ @end
+ static void fillBaseLimits(id device);
+ @implementation NBDeviceMethods
++- (BOOL)supportsCounterSampling:(MTLCounterSamplingPoint)point {(void)point;return NO;}
++- (BOOL)supportsPlacementSparse {return NO;}
+ - (NSString *)name {return gName;}
+ // MPSCore reads the GPU core count of every Apple GPU family (no count: no MPS device, and its image cache is nil); the Adreno's
+ // shader processors count as eight cores, which only sizes MPS's kernel choices.
+@@ -6180,7 +6182,7 @@ - (void)forwardInvocation:(NSInvocation *)invocation {answerMissing(invocation);
+  NBSharedEvent *event=[NBSharedEvent new];event.handle=handle;return (id<MTLSharedEvent>)event;
+ }
+ // The options only choose Apple's event storage; the event is the same.
+-- (id<MTLSharedEvent>)newSharedEventWithOptions:(NSUInteger)options {(void)options;return [(id<MTLDevice>)self newSharedEvent];}
++- (id<MTLSharedEvent>)newSharedEventWithOptions:(NSInteger)options {(void)options;return [(id<MTLDevice>)self newSharedEvent];}
+ - (id<MTLSharedEvent>)newSharedEventWithHandle:(MTLSharedEventHandle *)handle {
+  if(!handle || ![handle isKindOfClass:[MTLSharedEventHandle class]])return nil;
+  const mach_port_t port=handle.eventPort;
+@@ -6874,8 +6876,9 @@
+ }
+ #endif
+ 
++static BOOL signedFlagArgAnswer(id,SEL cmd,NSInteger arg) {return askAnswer(cmd,(NSUInteger)arg)!=0;}
+-static BOOL (*gFamilyAnswer)(id,SEL,NSUInteger);
+-static BOOL familyForCaller(id self,SEL _cmd,NSUInteger family) {
++static BOOL (*gFamilyAnswer)(id,SEL,NSInteger);
++static BOOL familyForCaller(id self,SEL _cmd,NSInteger family) {
+  if(family>=1003 && family<2000) {   // MTLGPUFamilyApple3 and up
+   Dl_info caller;
+   if(dladdr(__builtin_return_address(0),&caller) && caller.dli_fname) {
+@@ -6856,11 +6859,12 @@ static void installAnswers(Class cls) {
+    class_addMethod(cls,sel,kind==NMB_ANSWER_COUNT?(IMP)countAnswer:(IMP)flagAnswer,kind==NMB_ANSWER_COUNT?"Q16@0:8":"B16@0:8");
+    break;
+   case NMB_ANSWER_COUNT_ARG: class_addMethod(cls,sel,(IMP)countArgAnswer,"Q24@0:8Q16");break;
++  case NMB_ANSWER_FLAG_SIGNED_ARG: class_addMethod(cls,sel,(IMP)signedFlagArgAnswer,"B24@0:8q16");break;
+   case NMB_ANSWER_FLAG_ARG: class_addMethod(cls,sel,(IMP)flagArgAnswer,"B24@0:8Q16");break;
+   }
+  }
+  if(Method family=class_getInstanceMethod(cls,@selector(supportsFamily:))) {
+-  gFamilyAnswer=(BOOL (*)(id,SEL,NSUInteger))method_getImplementation(family);
++  gFamilyAnswer=(BOOL (*)(id,SEL,NSInteger))method_getImplementation(family);
+   method_setImplementation(family,(IMP)familyForCaller);
+  }
+  if(Method sampleCount=class_getInstanceMethod(cls,@selector(supportsTextureSampleCount:))) {
+diff --git a/bridge/NativeMetalObjects.h b/bridge/NativeMetalObjects.h
+index 7e574d3..a2d4040 100644
+--- a/bridge/NativeMetalObjects.h
++++ b/bridge/NativeMetalObjects.h
+@@ -153,7 +153,7 @@ size_t nmb_last_warning(char *out, size_t size);
+ bool nmb_device_max_threads_per_threadgroup(const NmbDevice *, uint64_t out[3]);
+ /* Device queries the runtime answers by Metal selector: Apple's private counts and flags where the device has an answer of its own,
+  * and the public queries. A selector's kind says its result and argument. */
+-enum {NMB_ANSWER_COUNT = 0, NMB_ANSWER_FLAG = 1, NMB_ANSWER_COUNT_ARG = 2, NMB_ANSWER_FLAG_ARG = 3};
++enum {NMB_ANSWER_COUNT = 0, NMB_ANSWER_FLAG = 1, NMB_ANSWER_COUNT_ARG = 2, NMB_ANSWER_FLAG_ARG = 3, NMB_ANSWER_FLAG_SIGNED_ARG = 4};
+ const char *nmb_device_answer_selector(size_t index, uint32_t *kind /* NMB_ANSWER_* */); /* NULL past the last */
+ bool nmb_device_answer(const NmbDevice *, const char *selector, uint64_t arg, uint64_t *out); /* false: no answer, nmb_last_error says why */
+ size_t nmb_device_vendor_name(const NmbDevice *, char *out, size_t size);
+diff --git a/bridge/NativeMetalObjects.rs b/bridge/NativeMetalObjects.rs
+index c1090f9..f5946ba 100644
+--- a/bridge/NativeMetalObjects.rs
++++ b/bridge/NativeMetalObjects.rs
+@@ -734,9 +734,9 @@ pub(crate) const PUBLIC_ANSWERS: &[(&str, u32)] = &[
+     ("supportsTextureSampleCount:", 3),
+     ("supportsVertexAmplificationCount:", 3),
+     ("supportsRasterizationRateMapWithLayerCount:", 3),
+-    ("supportsFamily:", 3),
++    ("supportsFamily:", 4),
+     ("supportsPrimitiveType:", 3),
+-    ("supportsTextureWriteRoundingMode:", 3),
++    ("supportsTextureWriteRoundingMode:", 4),
+ ];
+ 
+ /// Every selector `nmb_device_answer` takes, with its kind, as C strings.
+diff --git a/bridge/dawn_metal_selectors_host.mm b/bridge/dawn_metal_selectors_host.mm
+index 927e9f6..0eda554 100644
+--- a/bridge/dawn_metal_selectors_host.mm
++++ b/bridge/dawn_metal_selectors_host.mm
+@@ -9,6 +9,8 @@
+ #import <Foundation/Foundation.h>
+ #import <Metal/Metal.h>
+ #import <IOSurface/IOSurfaceRef.h>
++#import <objc/message.h>
++#import <objc/runtime.h>
+ #include <atomic>
+ #include <cstdio>
+ #include <cstdlib>
+@@ -80,6 +82,9 @@ static bool mockMacFamily() {
+ const char *nmb_last_error(void) { return gLastErr; }
+ const char *nmb_runtime_build(void) { return "mock-m48-wave1"; }
+ NmbDevice *nmb_device_open(const char *, const char *) { return new NmbDevice{1}; }
++NmbDevice *nmb_device_open_with_worker_start(const char *loader, const char *cache, void (*)(void)) {
++    return nmb_device_open(loader, cache);
++}
+ void nmb_device_release(NmbDevice *d) { delete d; }
+ size_t nmb_device_name(const NmbDevice *, char *out, size_t size) {
+     if (out && size) strlcpy(out, "MockAdreno740", size);
+@@ -134,7 +139,7 @@ bool nmb_command_buffer_native_presentation(const NmbCommandBuffer *cb) {
+     {"readWriteTextureSupport", NMB_ANSWER_COUNT},
+     {"supportsTexture2DMultisampleArray", NMB_ANSWER_FLAG},
+     {"supportsTextureSampleCount:", NMB_ANSWER_FLAG_ARG},
+-    {"supportsFamily:", NMB_ANSWER_FLAG_ARG},
++    {"supportsFamily:", NMB_ANSWER_FLAG_SIGNED_ARG},
+ };
+ const char *nmb_device_answer_selector(size_t index, uint32_t *kind) {
+     if (index >= sizeof(kSelectors) / sizeof(kSelectors[0])) return nullptr;
+@@ -419,6 +424,14 @@ int main() {
+         id<MTLDevice> dev = native_bridge_metal_open("fake-vulkan", "/tmp", 0x5143, onMissing);
+         CHECK(dev != nil, "device opened");
+ 
++        SEL sparse = sel_registerName("supportsPlacementSparse");
++        CHECK([dev respondsToSelector:sparse], "placement sparse query exists");
++        CHECK(!((BOOL (*)(id, SEL))objc_msgSend)(dev, sparse), "placement sparse is unsupported");
++        for (NSUInteger point = 0; point != 5; ++point)
++            CHECK(![dev supportsCounterSampling:(MTLCounterSamplingPoint)point], "counter sampling is unsupported");
++        Method family = class_getInstanceMethod(object_getClass(dev), @selector(supportsFamily:));
++        CHECK(family && strcmp(method_getTypeEncoding(family), "B24@0:8q16") == 0, "family argument uses signed encoding");
++
+         // 1. NBDevice: newCommandQueueWithDescriptor:
+         CHECK([dev respondsToSelector:@selector(newCommandQueueWithDescriptor:)], "respondsTo newCommandQueueWithDescriptor:");
+         MTLCommandQueueDescriptor *qd = [MTLCommandQueueDescriptor new];
+diff --git a/bridge/m48_wave1_host.mm b/bridge/m48_wave1_host.mm
+index 227d249..b4ccef5 100644
+--- a/bridge/m48_wave1_host.mm
++++ b/bridge/m48_wave1_host.mm
+@@ -118,7 +118,7 @@ bool nmb_command_buffer_native_presentation(const NmbCommandBuffer *cb) {
+     {"readWriteTextureSupport", NMB_ANSWER_COUNT},
+     {"supportsTexture2DMultisampleArray", NMB_ANSWER_FLAG},
+     {"supportsTextureSampleCount:", NMB_ANSWER_FLAG_ARG},
+-    {"supportsFamily:", NMB_ANSWER_FLAG_ARG},
++    {"supportsFamily:", NMB_ANSWER_FLAG_SIGNED_ARG},
+ };
+ const char *nmb_device_answer_selector(size_t index, uint32_t *kind) {
+     if (index >= sizeof(kSelectors) / sizeof(kSelectors[0])) return nullptr;

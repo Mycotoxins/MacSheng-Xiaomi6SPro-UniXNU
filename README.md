@@ -31,7 +31,7 @@ Scope: China-market 12 GiB `sheng`, macOS 27.3 (`26C5035r`).
 
 | Issue | Current status |
 | --- | --- |
-| WeChat Input / WeType | **Not fixed.** Input-source registration alone does not resolve the issue in normal use. |
+| WeChat Input / WeType | **Not fixed.** Input-source registration alone does not resolve the issue in normal use; ordering or updating the WeType candidate window triggers a ~6 s `WindowServer` `display 1` swap-fence timeout. |
 | Apps grid missing third-party apps | **Not fixed.** Third-party apps can appear in Spotlight search while missing from the Apps grid. |
 | System sleep and wake | System sleep is not functional in this configuration. Display standby is separate. |
 | AirDrop first pairing | First-time pairing can stall at code confirmation. Reverse-direction transfers are not verified. |
@@ -48,8 +48,9 @@ and the [detailed issue record](docs/macos27-known-issues.md).
 | Memory | Extends the high-memory window to 10 GiB on the 12 GiB model. The [matching UEFI fix](https://github.com/lvmixj/uefi-sheng/commit/54b23397f7fb41c590f22d7f6891f1584f42fe77) preserves the reserved range that faults on access. A 12 GiB tablet reported 11.408 GiB usable memory. |
 | Touchscreen | Integrates the Novatek common-mode noise guard and HID touch-release retry. The display standby path checks the touch controller after wake. |
 | Focus Pen | Integrates [upstream PR #163](https://github.com/UniXNU/UniXNU-sheng/pull/163) for the Xiaomi Focus Pen M80p, including magnetic-dock pairing, BLE pressure and button input, and the macOS status app. The tablet reported nonzero pen pressure and the user confirmed pen input. See the [pen guide](scripts/pen/README.md). |
-| Keyboard cover | Adds tap-to-click and three-finger gestures on macOS. The startup fix coalesces duplicate authentication requests while the first handshake is in progress. On the tested tablet, the cover responded within 10 seconds of the login screen, down from about 100 seconds. |
-| Power and display | Integrates [upstream PR #183](https://github.com/UniXNU/UniXNU-sheng/pull/183) for display standby and power tuning, plus local charging and CPU changes. |
+| Keyboard cover | Integrates [upstream PR #179](https://github.com/UniXNU/UniXNU-sheng/pull/179) for native `AppleMultitouchTrackpadHIDEventDriver` (`AppleTopCaseDriverV2`) and `AppleMultitouchDevice` multitouch support, while preserving startup cover-auth request coalescing. |
+| Audio | Integrates [upstream PR #182](https://github.com/UniXNU/UniXNU-sheng/pull/182) for low-latency CoreAudio (`ShengAudioPlugIn` / `ShengAudioService`, default `Speaker` 2ch out / 1ch in at 48 kHz). |
+| Power and display | Integrates [upstream PR #183](https://github.com/UniXNU/UniXNU-sheng/pull/183) for display standby, PSCI sleep incremental support, and Wi-Fi M3 preparation, alongside staged `UniXNU` #372–#373, `AdrenoMetal` #87–#90, `ArmCpu` #10–#11, and `Ath12kWifi` #20 patches. |
 
 The boot image must match the installed macOS root and its Data seed. Build
 with the matching UEFI and your own inputs. Device-specific images include the

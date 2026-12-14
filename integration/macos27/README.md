@@ -11,6 +11,19 @@ graphics revisions associated with UniXNU #351, the session restorer from
 #352, the AppleTopCase prelink root from #355 and the kernel/VM profile from
 #366. UniXNU #354 is not required for this fork's AirDrop implementation.
 
+On top of the pinned baseline, `scripts/prepare-macos27-upstream.py` also
+stages:
+
+- **UniXNU:** #372 (`core-pr372-kqueue-wl-discover-only.patch`) and #373
+  (`core-pr373-darwin26-syscalls.patch`).
+- **AdrenoMetal:** #87 (`adreno-metal-pr87-function-constant.patch`), #88
+  (`adreno-metal-pr88-caps-selectors.patch`), #89
+  (`adreno-metal-pr89-reflection-cache.patch`), and #90
+  (`adreno-metal-pr90-sandbox-ir3-cache.patch`).
+- **Sleep / Wi-Fi M3:** ArmCpu #10/#11 (`armcpu-pr10-debugger-wake.patch`,
+  `armcpu-pr11-psci-deep-sleep.patch`) and Ath12kWifi #20
+  (`ath12k-pr20-mhi-m3.patch`).
+
 Use Python 3.12 to check the source revisions and prepare the build
 inputs. The optional staging step applies the patches in a separate
 directory without changing the source checkouts.
