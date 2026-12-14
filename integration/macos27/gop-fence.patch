@@ -1,0 +1,30 @@
+diff --git a/NativeLegacyDisplay.cpp b/NativeLegacyDisplay.cpp
+index 3a4a6cf..5901002 100644
+--- a/NativeLegacyDisplay.cpp
++++ b/NativeLegacyDisplay.cpp
+@@ -312,7 +312,9 @@ extern "C" bool native_adreno_surface_fence(uint64_t first_pa,uint64_t mid_pa,ui
+ extern "C" void native_adreno_register_display_wake(void (*cb)(void *ctx),void *ctx) __attribute__((weak_import));
+ extern "C" void native_adreno_arm_display_watch(uint32_t r0Target,uint32_t r1Target,uint32_t globalTarget,bool useSurface) __attribute__((weak_import));
+ extern "C" void native_adreno_disarm_display_watch(void) __attribute__((weak_import));
++#if defined(SHENG_HAS_ADRENO_LOCKFREE_FENCE) && SHENG_HAS_ADRENO_LOCKFREE_FENCE
+ extern "C" bool native_adreno_ring_done_lockfree(uint32_t ring_done[2],uint32_t *recovery_epoch) __attribute__((weak_import));
++#endif
+ // Panel power/blank state exported for TouchProbe: 0 = panel on, 1 = panel off or blanked.
+ extern "C" {volatile uint32_t native_legacy_panel_off=0;}
+ static bool gPanelBlanked=false;
+@@ -910,6 +912,7 @@ class NativeLegacyDisplay : public IOMobileFramebufferLegacy {
+             known=native_adreno_surface_fence(slot->physical,slot->midPhysical,slot->lastPhysical,&sfi);
+             submitted=sfi.global_submitted;retired=sfi.global_retired;
+             detail[0]=sfi.ring_done[0];detail[1]=sfi.ring_done[1];detail[2]=sfi.detail_state;
++#if defined(SHENG_HAS_ADRENO_LOCKFREE_FENCE) && SHENG_HAS_ADRENO_LOCKFREE_FENCE
+             if(!known && sfi.detail_state==1 && fenceCaptured && gopSurfaceFence && e1HaveSurf &&
+                !(e1Flags&((1u<<0)|(1u<<4))) && &native_adreno_ring_done_lockfree!=nullptr) {
+                 uint32_t lfDone[2]={0,0},lfEpoch=0;
+@@ -921,6 +924,7 @@ class NativeLegacyDisplay : public IOMobileFramebufferLegacy {
+                     lockFreeOnly=true;
+                 }
+             }
++#endif
+         } else {
+             known=&native_adreno_fences_detail?native_adreno_fences_detail(&submitted,&retired,detail):
+                 (&native_adreno_fences && native_adreno_fences(&submitted,&retired));

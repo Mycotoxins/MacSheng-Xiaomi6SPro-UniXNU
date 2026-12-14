@@ -1000,7 +1000,7 @@ static void touchThread(void *, wait_result_t) {
                             wr = nvt_start_scanning(&s->chip, &winfo);
                         }
                     }
-                    nvt_touch_rebuild(s->core, NVT_REBUILD_LID);
+                    nvt_touch_reset(s->core);
                     dozeAsked = false;
                     lastContact = mach_absolute_time();
                     IOLog("sheng touch: TDDI wake recovery rc=%d fw_ver=0x%x\n", wr, winfo.fw_ver);

@@ -1,0 +1,71 @@
+--- a/NativeBridgeMetalFrontend.mm
++++ b/NativeBridgeMetalFrontend.mm
+@@ -6771,6 +6771,34 @@
+ static BOOL flagArgAnswer(id,SEL cmd,NSUInteger arg) {return askAnswer(cmd,arg)!=0;}
+ #if TARGET_OS_OSX
+ #include "ShengCglCompatibility.h"
++#include "ShengPhotosCompatibility.h"
++
++static_assert(MTLPixelFormatBGRA10_XR == 552 && MTLPixelFormatBGRA10_XR_sRGB == 553 &&
++              MTLPixelFormatBGR10_XR == 554 && MTLPixelFormatBGR10_XR_sRGB == 555 &&
++              MTLPixelFormatBGRA8Unorm == 80 && MTLPixelFormatBGRA8Unorm_sRGB == 81);
++static void (*gPhotosSetColorFormat)(id, SEL, MTLPixelFormat, NSUInteger);
++static void photosSetColorFormat(id view, SEL sel, MTLPixelFormat format, NSUInteger index) {
++ Dl_info caller = {};
++ if (format >= MTLPixelFormatBGRA10_XR && format <= MTLPixelFormatBGR10_XR_sRGB &&
++     dladdr(__builtin_return_address(0), &caller)) {
++  format = static_cast<MTLPixelFormat>(
++      sheng_photos::viewColorFormat("Photos", caller.dli_fname, format));
++ }
++ // Call MetalKit's original setter so its stored state and its layer agree.
++ gPhotosSetColorFormat(view, sel, format, index);
++}
++
++static void installPhotosColorFormatCompatibility() {
++ if (strcmp(getprogname(), "Photos") != 0) return;
++ Class view = objc_lookUpClass("MTKView");
++ Method method = class_getInstanceMethod(view, sel_registerName("setColorPixelFormat:atIndex:"));
++ if (!method || method_getNumberOfArguments(method) != 4) return;
++ static dispatch_once_t once;
++ dispatch_once(&once, ^{
++  gPhotosSetColorFormat = reinterpret_cast<decltype(gPhotosSetColorFormat)>(method_getImplementation(method));
++  method_setImplementation(method, reinterpret_cast<IMP>(photosSetColorFormat));
++ });
++}
+ #endif
+ 
+ static BOOL (*gFamilyAnswer)(id,SEL,NSUInteger);
+@@ -6852,6 +6880,9 @@
+  GLOG(@"native-metal: base limits: %u fields of %zu bytes filled from the device's answers",filled,size);
+ }
+ static void installAnswers(Class cls) {
++#if TARGET_OS_OSX
++ installPhotosColorFormatCompatibility();
++#endif
+  uint32_t kind=0;
+  for(size_t i=0;const char *name=nmb_device_answer_selector(i,&kind);i++) {
+   SEL sel=sel_registerName(name);uint64_t value=0;
+--- /dev/null
++++ b/ShengPhotosCompatibility.h
+@@ -0,0 +1,21 @@
++// SPDX-License-Identifier: MIT
++#pragma once
++
++#include <cstring>
++
++namespace sheng_photos {
++inline unsigned long viewColorFormat(const char *program, const char *image,
++                                    unsigned long format) {
++    if (format < 552 || format > 555 || !program || !image ||
++        std::strcmp(program, "Photos") != 0) return format;
++    constexpr char tungsten[] = "/Tungsten.framework/Versions/A/Tungsten";
++    constexpr char flat[] = "/Tungsten.framework/Tungsten";
++    auto endsWith = [image](const char *suffix) {
++        const auto length = std::strlen(image), n = std::strlen(suffix);
++        return length >= n && std::strcmp(image + length - n, suffix) == 0;
++    };
++    if (!endsWith(tungsten) && !endsWith(flat)) return format;
++    // Metal's 552/554 are linear XR10, and 553/555 are their sRGB variants.
++    return (format & 1) ? 81 : 80;
++}
++}

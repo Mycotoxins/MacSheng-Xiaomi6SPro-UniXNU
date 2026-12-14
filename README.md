@@ -30,6 +30,25 @@ with the matching UEFI and your own inputs. Device-specific images include the
 platform seed and are kept outside this public fork. The [porting record](porting.toml)
 holds subsystem evidence and test limits.
 
+## Verified on macOS 27.3
+
+- **Application launch:** The scoped CGL fix restored Safari, Clash Verge
+  and Chess startup. Photos passed startup with a separate SDR fallback.
+- **Preview:** The screenshot rendering fix passed PNG, transparent PNG
+  and JPEG tests; a synthetic image test covered five alpha cases.
+- **AirDrop:** An iPhone successfully sent a file to the tablet. The
+  AirDrop build also rebooted from the installed startup slot with Wi-Fi
+  and AirDrop services active.
+- **Weather:** The astronomy background no longer crashed in the
+  temporary hardware test. The tested Weather build was not permanently
+  flashed.
+- **WeType:** Per-user input source registration restored selection and
+  Han character input in a native test field.
+
+See the [pinned build and verification recipe](integration/macos27/README.md)
+and [known issues](docs/macos27-known-issues.md), including the Apps grid,
+system sleep/wake, App Store, and iPhone Mirroring.
+
 ## Structure
 
 | Path | Contents |
@@ -91,4 +110,3 @@ UNIXNU_UNIQUE_CHIP_ID=<8 hex digits> scripts/package.sh --os 27 --uefi ../uefi-s
 
 See the [packaging script](https://unixnu.com/porting/packaging) page for the
 fixed steps, the board.toml keys and the verification the run performs.
-

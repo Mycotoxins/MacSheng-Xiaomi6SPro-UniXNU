@@ -142,6 +142,7 @@ struct Keyboard {
     IOSimpleLock *busLock;
     uint32_t khz;
     uint8_t backlight;
+    uint32_t backlightWanted, backlightRequests, backlightSeen;
     // Interrupt state: written by the handlers, read by the thread.
     volatile int busResult;
     volatile uint32_t mcuIrqs, hallIrqs;
@@ -830,6 +831,12 @@ void serve() {
             kb->caps = __atomic_load_n(&kb->capsWanted, __ATOMIC_ACQUIRE) != 0;
             kb->service.statePending = kb->attached;
         }
+        const uint32_t backlightSeq = __atomic_load_n(&kb->backlightRequests, __ATOMIC_ACQUIRE);
+        if (backlightSeq != kb->backlightSeen) {
+            kb->backlightSeen = backlightSeq;
+            kb->backlight = static_cast<uint8_t>(__atomic_load_n(&kb->backlightWanted, __ATOMIC_ACQUIRE));
+            kb->service.statePending = kb->attached;
+        }
         const uint32_t readyEpoch = __atomic_exchange_n(&kb->authTokenReady, 0, __ATOMIC_ACQ_REL);
         if (readyEpoch && readyEpoch == kb->authEpoch) {
             uint8_t out[1 + WN8030_COMMAND_BYTES];
@@ -847,6 +854,7 @@ void serve() {
         if (kb->service.deadline(nowMs(), io.irqs()) <= nowMs() ||
             kb->hallSeen != __atomic_load_n(&kb->hallIrqs, __ATOMIC_ACQUIRE) ||
             kb->capsSeen != __atomic_load_n(&kb->capsRequests, __ATOMIC_ACQUIRE) ||
+            kb->backlightSeen != __atomic_load_n(&kb->backlightRequests, __ATOMIC_ACQUIRE) ||
             __atomic_load_n(&kb->authTokenReady, __ATOMIC_ACQUIRE) != 0)
             clear_wait(current_thread(), THREAD_AWAKENED);
         else thread_block(THREAD_CONTINUE_NULL);
@@ -880,6 +888,15 @@ void keyboardThread(void *, wait_result_t) {
     serve();
 }
 }  // namespace
+
+extern "C" void sheng_kb_backlight_apply(uint32_t level) {
+    if (!gKb) return;
+    if (level > WN8030_BACKLIGHT_MAX) level = WN8030_BACKLIGHT_MAX;
+    __atomic_store_n(&gKb->backlightWanted, level, __ATOMIC_RELEASE);
+    __atomic_fetch_add(&gKb->backlightRequests, 1u, __ATOMIC_RELEASE);
+    thread_wakeup((event_t)&gWake);
+}
+
 
 extern "C" void sheng_keyboard_probe(void) {
     unsigned enabled = 0;

@@ -1,0 +1,76 @@
+--- a/NativeBridgeMetalFrontend.mm
++++ b/NativeBridgeMetalFrontend.mm
+@@ -6772,6 +6772,40 @@
+ #if TARGET_OS_OSX
+ #include "ShengCglCompatibility.h"
+ #include "ShengPhotosCompatibility.h"
++#include "ShengPreviewAlpha.h"
++
++static id (*gPreviewOriginalAlpha)(id, SEL, id, const void *);
++static id previewClampAlpha(id klass, SEL sel, id image, const void *colorSpace) {
++ if (!image) return nil;
++ if (id output=shengPreviewClampAlpha(image)) {
++  static dispatch_once_t logged;
++  dispatch_once(&logged, ^{ os_log(OS_LOG_DEFAULT, "sheng-preview: ImageKit uses built-in alpha clamp"); });
++  return output;
++ }
++ return gPreviewOriginalAlpha(klass,sel,image,colorSpace);
++}
++
++static void installPreviewAlphaCompatibility() {
++ if (strcmp(getprogname(), "Preview") != 0 ||
++     ![[NSBundle mainBundle].bundleIdentifier isEqualToString:@"com.apple.Preview"]) return;
++ Class view=objc_lookUpClass("IKImageContentView");
++ SEL selector=sel_registerName("_clampImageAlphaTo01:colorSpace:");
++ Method method=class_getClassMethod(view,selector);
++ const char *types=method?method_getTypeEncoding(method):nullptr;
++ // Match the exact method ABI, not an unrelated selector on another OS.
++ if (!types || strcmp(types, "@32@0:8@16^{CGColorSpace=}24") != 0) return;
++ static dispatch_once_t installed;
++ dispatch_once(&installed, ^{
++  gPreviewOriginalAlpha=reinterpret_cast<decltype(gPreviewOriginalAlpha)>(method_getImplementation(method));
++  method_setImplementation(method,reinterpret_cast<IMP>(previewClampAlpha));
++ });
++}
++
++// ImageKit may already be initialized before Preview asks Metal for a device.
++// Also retry at device initialization when the class was not yet registered.
++__attribute__((constructor)) static void installPreviewAlphaOnLoad() {
++ @autoreleasepool { installPreviewAlphaCompatibility(); }
++}
+ 
+ static_assert(MTLPixelFormatBGRA10_XR == 552 && MTLPixelFormatBGRA10_XR_sRGB == 553 &&
+               MTLPixelFormatBGR10_XR == 554 && MTLPixelFormatBGR10_XR_sRGB == 555 &&
+@@ -6882,6 +6916,7 @@
+ static void installAnswers(Class cls) {
+ #if TARGET_OS_OSX
+  installPhotosColorFormatCompatibility();
++ installPreviewAlphaCompatibility();
+ #endif
+  uint32_t kind=0;
+  for(size_t i=0;const char *name=nmb_device_answer_selector(i,&kind);i++) {
+--- /dev/null
++++ b/ShengPreviewAlpha.h
+@@ -0,0 +1,22 @@
++// SPDX-License-Identifier: MIT
++#pragma once
++
++#import <Foundation/Foundation.h>
++#import <objc/message.h>
++#import <objc/runtime.h>
++
++// Apply a built-in filter, without compiling an old CIKL program for ImageKit.
++// Keep RGB, including negative and extended-range values in its half-float range.
++static inline id shengPreviewClampAlpha(id image) {
++    if (!image) return nil;
++    Class vector=objc_lookUpClass("CIVector");
++    const SEL make=sel_registerName("vectorWithX:Y:Z:W:");
++    const SEL filter=sel_registerName("imageByApplyingFilter:withInputParameters:");
++    if (![vector respondsToSelector:make] || ![image respondsToSelector:filter]) return nil;
++    auto coordinate=(id (*)(id, SEL, CGFloat, CGFloat, CGFloat, CGFloat))objc_msgSend;
++    id minimum=coordinate(vector,make,-65504,-65504,-65504,0);
++    id maximum=coordinate(vector,make,65504,65504,65504,1);
++    if (!minimum || !maximum) return nil;
++    return ((id (*)(id, SEL, NSString *, NSDictionary *))objc_msgSend)
++        (image,filter,@"CIColorClamp",@{@"inputMinComponents":minimum,@"inputMaxComponents":maximum});
++}

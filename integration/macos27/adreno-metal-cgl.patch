@@ -1,0 +1,51 @@
+diff --git a/NativeBridgeMetalFrontend.mm b/NativeBridgeMetalFrontend.mm
+index b0e4293..b8685b0 100644
+--- a/NativeBridgeMetalFrontend.mm
++++ b/NativeBridgeMetalFrontend.mm
+@@ -6769,11 +6769,22 @@ static uint64_t askAnswer(SEL cmd,NSUInteger arg) {
+ }
+ static NSUInteger countArgAnswer(id,SEL cmd,NSUInteger arg) {return (NSUInteger)askAnswer(cmd,arg);}
+ static BOOL flagArgAnswer(id,SEL cmd,NSUInteger arg) {return askAnswer(cmd,arg)!=0;}
++#if TARGET_OS_OSX
++#include "ShengCglCompatibility.h"
++#endif
++
+ static BOOL (*gFamilyAnswer)(id,SEL,NSUInteger);
+ static BOOL familyForCaller(id self,SEL _cmd,NSUInteger family) {
+  if(family>=1003 && family<2000) {   // MTLGPUFamilyApple3 and up
+   Dl_info caller;
+-  if(dladdr(__builtin_return_address(0),&caller) && caller.dli_fname && strstr(caller.dli_fname,"/RenderBox.framework/"))return NO;
++  if(dladdr(__builtin_return_address(0),&caller) && caller.dli_fname) {
++   if(strstr(caller.dli_fname,"/RenderBox.framework/"))return NO;
++#if TARGET_OS_OSX
++   // Accept only the older GL device profile. Do not advertise Apple7 or change
++   // the answers reported to WebKit, Metal clients, or other callers directly.
++   if(sheng_cgl::useApple5Profile(caller.dli_fname,family))return YES;
++#endif
++  }
+  }
+  return gFamilyAnswer(self,_cmd,family);
+ }
+diff --git a/ShengCglCompatibility.h b/ShengCglCompatibility.h
+new file mode 100644
+index 0000000..1ea9017
+--- /dev/null
++++ b/ShengCglCompatibility.h
+@@ -0,0 +1,17 @@
++// SPDX-License-Identifier: MIT
++#pragma once
++
++#include <cstring>
++
++namespace sheng_cgl {
++// This is a renderer selection hint, not a general capability advertisement.
++inline bool useApple5Profile(const char *image, unsigned long family) {
++    constexpr unsigned long apple5 = 1005;
++    constexpr char renderer[] =
++        "/AppleMetalOpenGLRenderer.bundle/Contents/MacOS/AppleMetalOpenGLRenderer";
++    if (family != apple5 || !image) return false;
++    const auto n = std::strlen(image);
++    constexpr auto m = sizeof(renderer) - 1;
++    return n >= m && std::strcmp(image + n - m, renderer) == 0;
++}
++}

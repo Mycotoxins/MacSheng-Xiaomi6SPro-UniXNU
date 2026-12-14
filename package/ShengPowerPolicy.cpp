@@ -39,7 +39,11 @@ struct SettingEntry {
 
 // Portable macOS loginwindow manages PBSleepsMachine directly; powerd clears
 // Sleep On Power Button on IOPMrootDomain on Apple Silicon portables, so leave it unregistered.
-static const SettingEntry kEntries[] __attribute__((section("__DATA_CONST,__const"))) = {
+static const SettingEntry kEntries[]
+#if defined(__APPLE__)
+    __attribute__((section("__DATA_CONST,__const")))
+#endif
+    = {
     {kIOPMSettingWakeOnClamshellKey, SHENG_PM_BIT_WAKE_ON_CLAMSHELL},
     {kIOPMSettingWakeOnACChangeKey, SHENG_PM_BIT_WAKE_ON_AC},
     {kIOPMSettingDisplaySleepUsesDimKey, SHENG_PM_BIT_DISPLAY_DIM},

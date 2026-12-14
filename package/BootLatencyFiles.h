@@ -2,10 +2,12 @@
 #ifndef BOOT_LATENCY_FILES_H
 #define BOOT_LATENCY_FILES_H
 #include <string.h>
+#ifndef BL_DC_STR
 #ifdef _KERNEL_BUILD
 #define BL_DC_STR __attribute__((section("__DATA_CONST,__const")))
 #else
 #define BL_DC_STR
+#endif
 #endif
 static inline int bl_latency_contains(const char *text,size_t size,const char *term) {
  size_t length=strlen(term);

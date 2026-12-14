@@ -10,7 +10,7 @@ summary = "Xiaomi Pad 6S Pro 12.4 uses shared SM8550 support and board-owned sto
 id = "configuration"
 status = "implemented"
 components = []
-paths = ["board.toml", "feeds.toml", "configs/**", ".gitmodules", ".github/**", ".gitignore"]
+paths = ["board.toml", "feeds.toml", "configs/**", ".gitmodules", ".github/**", ".gitignore", ".gitattributes", "integration/macos27/core-build.patch", "integration/macos27/gop-fence.patch", "integration/macos27/lock.json", "integration/macos27/adreno-metal-cgl.patch", "scripts/tests/check-macos27-cgl-host.py", "integration/macos27/adreno-metal-photos-sdr.patch", "scripts/tests/check-macos27-photos-sdr-host.py", "integration/macos27/adreno-metal-preview-alpha.patch", "scripts/tests/check-macos27-preview-alpha.mm", "integration/macos27/adreno-metal-weather-sdr.patch", "scripts/tests/check-macos27-weather-sdr-host.cpp", "scripts/macos/register-wetype.swift"]
 inputs = ["SM8550, the default iPadOS 27.0.1 profile (24A446), the macOS 27.3 override (26C5035r), and pinned arm64e component sources."]
 configuration = ["board.soc_source = sm8550; board.os_profile = ipados-27.0.1-24A446; schema_version = 2.", "The device owns ShengUfs, ShengHidInput, ShengNovatekTouch and ShengPreflight submodules."]
 procedure = ["Read https://unixnu.com/porting/device-repository and https://unixnu.com/porting/records.", "Run ./unixnu defconfig sheng_ipados27_defconfig -D ../UniXNU-sheng from UniXNU.", "Run ./unixnu status --json -D ../UniXNU-sheng and review profiles, components, source pins and patch order.", "For macOS, select sheng_macos_defconfig with --os macos-27 and pass --os macos-27 to each build command."]
@@ -18,6 +18,28 @@ findings = ["The board selects Android boot header v0 for sheng images, includin
 completion = ["All source pins resolve; every selected component has a record; status shows the intended overrides and patch order."]
 limits = ["Local overrides can select a different source from the published pin; record the effective source in each verification result."]
 next_action = ["Compare the effective status output whenever a profile, source or component selection changes."]
+
+[[area.evidence]]
+kind = "device"
+reference = "integration/macos27/README.md"
+result = "On the China 12 GiB tablet, Weather passed a temporary boot test with the formerly failing WeatherUI pixel format changed from 555 to 81. No new Weather crash report was generated. The Weather image was not permanently flashed."
+
+[[area.evidence]]
+kind = "device"
+reference = "scripts/macos/register-wetype.swift"
+result = "After the two WeType input-source records were added for the desktop user, the input source selected correctly and a native test field committed a Han character. The built-in Chinese input method passed the same test."
+
+[[area.evidence]]
+kind = "device"
+reference = "integration/macos27/README.md"
+command = "fastboot boot CANDIDATE.img; display-probe --gl; gpu-probe; app launch smoke test"
+result = "Temporary A-slot boot on the China 12 GiB sheng: CGL renderer enumeration and a 4 KiB Adreno Metal blit readback pass; Safari, Clash Verge and Chess survive launch. Photos proceeds through CGL and exposes an independent MetalKit extended-range pixel-format exception."
+
+[[area.evidence]]
+kind = "host"
+reference = "scripts/tests/check-macos27-photos-sdr-host.py"
+command = "python3 scripts/tests/check-macos27-photos-sdr-host.py --metal STAGED_ADRENO"
+result = "The scoped Photos/Tungsten XR10-to-SDR selection preserves linear and sRGB intent and leaves other processes, callers and non-XR formats unchanged. Device verification is separate."
 
 [[area.evidence]]
 kind = "source"
@@ -133,6 +155,11 @@ command = "python3 scripts/check-display-standby-host.py"
 revision = "71c246473c85d6ee83f388918c6e5de99daf5f99"
 result = "Extended owned_memory_outside_reserved from 0xd0000000:0x10000 to 0xd0000000:0x11000 to reserve the 4 KiB low-DRAM WC page at 0xd0010000 for Dual-DSI CMD DMA on all board memory sizes."
 
+[[area.evidence]]
+kind = "source"
+reference = "integration/macos27/README.md"
+result = "The Linux integration records the 46e7331 core and the three companion pins. The default macOS CI and daily image stay unchanged."
+
 [[area]]
 id = "firmware"
 status = "implemented"
@@ -227,6 +254,11 @@ reference = "package/CpuFreqProbe.cpp"
 command = "python3 scripts/check-cpufreq-snapshot-host.py"
 revision = "71c246473c85d6ee83f388918c6e5de99daf5f99"
 result = "Added panel-off P-core/SPI parking, bright-screen quiet L3 307 MHz scaling with SPI-burst debounce, desktop HID boost, and AAA thermal/anti-LMh controls; 23/23 host suites PASS."
+
+[[area.evidence]]
+kind = "source"
+reference = "integration/macos27/README.md"
+result = "The build includes the matching ArmCpu PSCI provider and the previously missing CPU low-power scheduler hook. The absent optional AWDL panel callback leaves AWDL state alone."
 
 [[area]]
 id = "memory"
@@ -512,6 +544,11 @@ command = "python3 scripts/check-display-standby-host.py"
 revision = "71c246473c85d6ee83f388918c6e5de99daf5f99"
 result = "Added non-blocking sheng_touch_post_display_wake TDDI scanning verification and recovery guard after display standby wake; host contract check PASS."
 
+[[area.evidence]]
+kind = "source"
+reference = "integration/macos27/README.md"
+result = "The selected Novatek interface uses its existing reset API at TDDI restart; the integration retains the Focus Pen add-on packaging."
+
 [[area]]
 id = "keyboard"
 status = "device-verified"
@@ -635,6 +672,11 @@ reference = "package/LidClamshell.h"
 command = "python3 scripts/check-lid-clamshell-host.py"
 revision = "71c246473c85d6ee83f388918c6e5de99daf5f99"
 result = "Extended lid_backlight_dark with display-off state and wired ShengPowerPolicy/ShengDisplayStandby/ShengLed build inputs; 71/71 lid clamshell host checks PASS."
+
+[[area.evidence]]
+kind = "source"
+reference = "integration/macos27/README.md"
+result = "The Linux keyboard handshake revision remains present alongside the matching runtime backlight hookup. Linux host check covered 123 service cases."
 
 [[area]]
 id = "gpu"
@@ -765,6 +807,11 @@ command = "python3 scripts/check-gpu-dcvs-policy-host.py && python3 scripts/chec
 revision = "71c246473c85d6ee83f388918c6e5de99daf5f99"
 result = "Added opt-in Adreno 740 IFPC power collapse with load-adaptive OOB keepalive, SM8550 GPU LLCC (SCID 9/11), opt-in gpu-acd, extracted GpuDcvsPolicy, and default gpu-preempt=1 / gop-timed-present=1; all host suites (incl. 216 IFPC and LLCC checks) PASS."
 
+[[area.evidence]]
+kind = "source"
+reference = "integration/macos27/adreno-metal-cgl.patch"
+result = "Add a renderer-scoped Apple5 compatibility profile for the CGL line-405 assertion. Other callers and Metal families are unchanged. The portable policy test passed on Linux; the plug-in build and hardware retest are outstanding."
+
 [[area]]
 id = "bluetooth"
 status = "device-verified"
@@ -858,6 +905,10 @@ revision = "6866eae8f573e2be6db12b94d326ddb14646d8ec"
 command = "clang -std=c11 -Wall -Wextra -Werror -fsanitize=address,undefined package/tests/bluetooth_hci_trace.c; python3 tools/test-runtime.py; python3 tools/test-geni.py"
 result = "The HCI recorder, QcaBluetooth runtime and GENI model checks pass ASan/UBSan, including full packets, retry cursors, overwrite accounting, fragmented writes and bounded callbacks. The selected kernel sources compile for macOS arm64e."
 
+[[area.evidence]]
+kind = "source"
+reference = "integration/macos27/README.md"
+result = "The pinned QcaBluetooth source provides the coexistence wrapper required by the board platform hooks."
 
 [[area]]
 id = "usb"
@@ -923,18 +974,28 @@ command = "python3 scripts/check-display-standby-host.py"
 revision = "71c246473c85d6ee83f388918c6e5de99daf5f99"
 result = "Preserved existing QcomDwc3 build inputs and USB low-memory reservation while adding ShengDisplayStandby, ShengPowerPolicy, ShengLed, and GPU policy headers to the macOS display archive builder."
 
+[[area.evidence]]
+kind = "source"
+reference = "integration/macos27/README.md"
+result = "The integration recipe records the effective macOS source pins and the hardware test that is still outstanding."
+
 [[area]]
 id = "network"
 status = "implemented"
 components = ["Ath12kWifi"]
-paths = ["package/ShengEthernet.cpp", "scripts/net-ether-26C5035r.json", "drivers/Ath12kWifi", "package/*Wifi*", "package/MhiBoot*", "scripts/*wifi*", "scripts/*mhi*", "firmware/wcn7850/**", "dts/sheng.dts"]
+paths = ["package/ShengEthernet.cpp", "package/tests/wifi_awdl_request_route_host.cpp", "scripts/net-ether-26C5035r.json", "drivers/Ath12kWifi", "package/*Wifi*", "package/MhiBoot*", "scripts/*wifi*", "scripts/*mhi*", "firmware/wcn7850/**", "dts/sheng.dts"]
 inputs = ["WCN7850 PCIe endpoint, MSI routing, DMA callbacks and hash-pinned amss.bin, m3.bin and board-2.bin."]
 configuration = ["wifi=5 selects the mainline cfg80211/mac80211/ath12k runtime; wpa_supplicant 2.12 owns userspace authentication.", "WifiProbe supplies power/PCIe/MSI and the 128 MiB DMA window; WifiNet exposes en0/Apple80211. The DTS exports /arm-io/wlan for wifid.", "The signed service runs at /usr/libexec/unixnu-wpa_supplicant. package/WifiFirmware.h defines the shared loader/packer directory /private/var/ngpu/firmware/ath12k/WCN7850/hw2.0/."]
 procedure = ["Run host checks affected by source changes, build the kernel/payload/boot image and verify packed inputs.", "Check scanning, association, DHCP, traffic, cancellation and signal display on the device; measure throughput, jitter and heat."]
-findings = ["The Wi-Fi runtime fetches WCN7850 amss.bin, m3.bin and board-2.bin from linux-firmware revision a4ce85e98a33fa1021c31d1887fc2dffed27e8dd into .cache/firmware/wcn7850 and checks their sizes and SHA-256 values against firmware/wcn7850/manifest.json.", "An earlier macOS bring-up checkpoint tested Ath12kWifi 39cc47b7bd1afef3c03a977c0c06fe475199ac0c with the SoC feed.", "The wireless daemon reaches the driver through its user client: the interface grants it to airportd, sharingd and wifivelocityd, a set request without a length takes the sent length, the capability reply states scan completion, and a scan-results request rewinds the result cursor. On hardware the daemon's scans complete without error and return 5 to 13 networks.", "wifi-aj=2 keeps the unattended-test join beside the wireless daemon: the kernel joins the network of join.txt, does not carry out the daemon's disconnect requests, and en0 gets its address by DHCP (192.168.10.x on hardware, the router answers ping). wifi-aj=1 stops once the daemon acts.", "Apple80211 byte replies (country code, SSID, BSSID) to a request the kernel made are copied with memcpy: its buffer is a kernel buffer, which copyout refuses. With that the wireless daemon's scan and country requests succeed on macOS 27.3.", "Receive path: packet metadata lives in heap memory instead of the uncached DMA window, the spare receive mbufs are kept between batches, and a frame is classified from its copy; log-wifi=1 adds per-stage times and TCP order counters. Not yet run on hardware.", "With log-power=1 the boot log has a [pmic rtc] row: the PMK8550 real-time clock's control register and seconds counter, read only. The counter runs but is not wall time, and the system has no real-time clock service yet; the calendar starts one day before the kernel build date until the network time arrives.", "WifiProbe.cpp also hosts the read-only charger PMIC survey for the power log (sheng_charger_pmic_sample); the WiFi power sequence is unchanged.", "On macOS 27.3 (26C5035r) the module's frames travel over en0, an IOEthernetController of the original IONetworkingFamily; the supplicant is built for macOS and its job is a plist in /Library/LaunchDaemons. Association, DHCP and traffic are verified on the device.", "The supplicant job runs with -q -s and no StandardOutPath: warnings and errors go to syslog and logd's bounded store, and no Wi-Fi log file grows on Data. The Ath12kWifi pin builds the supplicant with CONFIG_DEBUG_SYSLOG.", "Device verification covers Wi-Fi toggling, SSID scanning, WPA2 association, DHCP, traffic and join-result delivery.", "Accepted joins complete after port authorization, cancel once and time out after 30 seconds. Association and cached peer RSSI supply signal updates.", "TX/RX use direct copies, shared DMA storage, bounded reuse and batching; mac80211 supplies aggregation, reordering, FQ and AQL.", "Data firmware reads wait for addon installation. Packaging validates file hashes, service/cache signatures, stock jobs, trust modules and the preserved Data seed.", "The shared runtime cache retains the native Wi-Fi jobs and adds the supplicant alongside the Bluetooth service configuration; the original Data seed and existing trust modules are preserved.", "The WCN7850 firmware manifest and source fetcher select matching pinned inputs for the macOS runtime.", "Apple80211 named scans advertise capabilities 22 and 46 and forward up to 32 requested frequencies to the supplicant. The macOS 27.3 scan-result record is 0x8e8 bytes with a continuous-clock timestamp at 0x8d0.", "BSS ages advance while asleep. The joined network has age zero; the module expires entries unheard for two minutes and the board omits results older than 60 seconds. Settled links refresh requested channels after a 20-second interval; authentication and the first 15 seconds of a link retain their channel.", "drivers/Ath12kWifi is pinned to 61c3fac122cc (Ath12kWifi PR #13 plus conditional-swap SAE ladder, Jacobian init cleanup, and scoped SAE confirm WRONG_KEY reporting).", "package/ShengEthernet.cpp adds TX pull backpressure, package/WifiNet.cpp adds stats, scripts/build-ath12k-wifi.py remaps macro paths to fit __PRELINK_TEXT, and scripts/check-wifi-dma.py tracks the 96 MiB multi-UPL Wi-Fi DMA window; verified en0 21.0 MB/s with 0 drops across R9-R16.", "Added the macOS awdl0/AirDrop interface (WifiAwdl.cpp/h, WifiAwdlCore.h, WifiAwdlIoucRing.h), TCP/UDP/IPv4/IPv6 checksum offload and BPF tap in ShengEthernet.cpp, PCIe 512 B MRRS and MSI-woken pSleep in WifiProbe.cpp, Darwin errno mapping and awdl=1 wiring in WifiNet.cpp, and kern.unixnu_wifi_log export in WifiLogExport.h."]
+findings = ["The Wi-Fi runtime fetches WCN7850 amss.bin, m3.bin and board-2.bin from linux-firmware revision a4ce85e98a33fa1021c31d1887fc2dffed27e8dd into .cache/firmware/wcn7850 and checks their sizes and SHA-256 values against firmware/wcn7850/manifest.json.", "An earlier macOS bring-up checkpoint tested Ath12kWifi 39cc47b7bd1afef3c03a977c0c06fe475199ac0c with the SoC feed.", "The wireless daemon reaches the driver through its user client: the interface grants it to airportd, sharingd and wifivelocityd, a set request without a length takes the sent length, the capability reply states scan completion, and a scan-results request rewinds the result cursor. On hardware the daemon's scans complete without error and return 5 to 13 networks.", "wifi-aj=2 keeps the unattended-test join beside the wireless daemon: the kernel joins the network of join.txt, does not carry out the daemon's disconnect requests, and en0 gets its address by DHCP (192.168.10.x on hardware, the router answers ping). wifi-aj=1 stops once the daemon acts.", "Apple80211 byte replies (country code, SSID, BSSID) to a request the kernel made are copied with memcpy: its buffer is a kernel buffer, which copyout refuses. With that the wireless daemon's scan and country requests succeed on macOS 27.3.", "Receive path: packet metadata lives in heap memory instead of the uncached DMA window, the spare receive mbufs are kept between batches, and a frame is classified from its copy; log-wifi=1 adds per-stage times and TCP order counters. Not yet run on hardware.", "With log-power=1 the boot log has a [pmic rtc] row: the PMK8550 real-time clock's control register and seconds counter, read only. The counter runs but is not wall time, and the system has no real-time clock service yet; the calendar starts one day before the kernel build date until the network time arrives.", "WifiProbe.cpp also hosts the read-only charger PMIC survey for the power log (sheng_charger_pmic_sample); the WiFi power sequence is unchanged.", "On macOS 27.3 (26C5035r) the module's frames travel over en0, an IOEthernetController of the original IONetworkingFamily; the supplicant is built for macOS and its job is a plist in /Library/LaunchDaemons. Association, DHCP and traffic are verified on the device.", "The supplicant job runs with -q -s and no StandardOutPath: warnings and errors go to syslog and logd's bounded store, and no Wi-Fi log file grows on Data. The Ath12kWifi pin builds the supplicant with CONFIG_DEBUG_SYSLOG.", "Device verification covers Wi-Fi toggling, SSID scanning, WPA2 association, DHCP, traffic and join-result delivery.", "Accepted joins complete after port authorization, cancel once and time out after 30 seconds. Association and cached peer RSSI supply signal updates.", "TX/RX use direct copies, shared DMA storage, bounded reuse and batching; mac80211 supplies aggregation, reordering, FQ and AQL.", "Data firmware reads wait for addon installation. Packaging validates file hashes, service/cache signatures, stock jobs, trust modules and the preserved Data seed.", "The shared runtime cache retains the native Wi-Fi jobs and adds the supplicant alongside the Bluetooth service configuration; the original Data seed and existing trust modules are preserved.", "The WCN7850 firmware manifest and source fetcher select matching pinned inputs for the macOS runtime.", "Apple80211 named scans advertise capabilities 22 and 46 and forward up to 32 requested frequencies to the supplicant. The macOS 27.3 scan-result record is 0x8e8 bytes with a continuous-clock timestamp at 0x8d0.", "BSS ages advance while asleep. The joined network has age zero; the module expires entries unheard for two minutes and the board omits results older than 60 seconds. Settled links refresh requested channels after a 20-second interval; authentication and the first 15 seconds of a link retain their channel.", "The earlier Wi-Fi runtime used 61c3fac122cc (Ath12kWifi PR #13 plus conditional-swap SAE ladder, Jacobian init cleanup, and scoped SAE confirm WRONG_KEY reporting).", "package/ShengEthernet.cpp adds TX pull backpressure, package/WifiNet.cpp adds stats, scripts/build-ath12k-wifi.py remaps macro paths to fit __PRELINK_TEXT, and scripts/check-wifi-dma.py tracks the 96 MiB multi-UPL Wi-Fi DMA window; verified en0 21.0 MB/s with 0 drops across R9-R16.", "Added the macOS awdl0/AirDrop interface (WifiAwdl.cpp/h, WifiAwdlCore.h, WifiAwdlIoucRing.h), TCP/UDP/IPv4/IPv6 checksum offload and BPF tap in ShengEthernet.cpp, PCIe 512 B MRRS and MSI-woken pSleep in WifiProbe.cpp, Darwin errno mapping and awdl=1 wiring in WifiNet.cpp, and kern.unixnu_wifi_log export in WifiLogExport.h."]
 completion = ["Scanning, association, address configuration and sustained bidirectional traffic pass with the selected firmware."]
 limits = ["Current-image device checks pending: cancellation/timeout completion, runtime signal display, Data firmware startup, throughput, jitter and heat."]
 next_action = ["Complete the pending device checks and tune packet processing, scheduling and power from the measured results."]
+
+[[area.evidence]]
+kind = "device"
+reference = "integration/macos27/README.md"
+result = "On macOS 27.3 an iPhone discovered the China 12 GiB tablet and sent a file. Ordinary Wi-Fi and AirDrop services initialized after an independent boot from the installed AirDrop image. First-pairing reliability and sleep/wake remain open."
 
 [[area.evidence]]
 kind = "host"
@@ -990,6 +1051,11 @@ command = "python3 -I scripts/check-wifi-awdl-host.py && python3 -I scripts/chec
 revision = "d789c90e0dd31a41afa6ddfac4d96cd92a7ce0ee"
 result = "All 8 Wi-Fi/AWDL host test suites passed under ASan and UBSan (check-wifi-awdl-host 1657 checks, check-wifi-association, check-wifi-rx, check-wifi-scan-host, check-wifi-scan-policy-host, check-wifi-scan-result-host, check-wifi-log-export-host, and wifi_tx_host). Not run on hardware from this standalone PR branch."
 
+[[area.evidence]]
+kind = "source"
+reference = "integration/macos27/README.md"
+result = "The Ath12kWifi gitlink and the country getter export match the board's actual packed driver interface."
+
 [[area]]
 id = "audio"
 status = "implemented"
@@ -1035,6 +1101,11 @@ reference = "https://github.com/UniXNU/UniXNU-sheng/commit/9890389dd7c7a1ec0f7dc
 revision = "9890389dd7c7a1ec0f7dcdab62cb979fd2bb0cbe"
 command = "scripts/package.sh --os macos-27"
 result = "ShengAudio.driver builds and passes strict code signature verification for arm64e-apple-macos27.0 using the host macOS SDK."
+
+[[area.evidence]]
+kind = "source"
+reference = "integration/macos27/README.md"
+result = "The local, previously used platform sources provide the board microphone state and sleep quiesce hooks."
 
 [[area]]
 id = "power"
@@ -1145,6 +1216,11 @@ reference = "package/ShengPowerPolicy.cpp"
 command = "python3 scripts/check-power-policy-host.py && python3 scripts/check-sheng-sleep-host.py && python3 scripts/check-thermal-policy-host.py"
 revision = "71c246473c85d6ee83f388918c6e5de99daf5f99"
 result = "Added IOPM ShengPowerPolicy controller, ShengSleep quiesce/wake hooks for display standby and governors, ShengLed privacy LED driver, and updated ThermalPolicy; 8,440+44 power policy, 467 sleep, and thermal policy host checks PASS."
+
+[[area.evidence]]
+kind = "source"
+reference = "integration/macos27/README.md"
+result = "The matching battery, charge-limit, keyboard and sleep hooks are versioned. Tested on Linux without changing Mach-O weak-import and constant-section attributes."
 
 [[area]]
 id = "packaging"
@@ -1390,6 +1466,11 @@ command = "python3 scripts/check-boot-watchdog-policy.py"
 revision = "71c246473c85d6ee83f388918c6e5de99daf5f99"
 result = "Added patches/xnu-12377/sheng-psci-idle.patch, updated sheng-edge-prime-cpu.patch, and reserved 0xd0010000:0x1000 in board.toml; boot watchdog policy host suite PASS."
 
+[[area.evidence]]
+kind = "source"
+reference = "integration/macos27/README.md"
+result = "A payload-only comparison keeps the verified daily BootShim, UEFI and eight FDTs byte-identical. Static comparison passed; the native-transport candidate failed to reach SSH and the A/B candidate is not device-verified."
+
 [[area]]
 id = "diagnostics"
 status = "implemented"
@@ -1591,6 +1672,11 @@ command = "python3 scripts/check-power-policy-host.py && python3 scripts/check-d
 revision = "71c246473c85d6ee83f388918c6e5de99daf5f99"
 result = "Added root-only RW sysctls (unixnu_power_mode, unixnu_psci_idle, unixnu_panel_off_park, unixnu_disp_standby, unixnu_charge_limit, unixnu_kb_backlight, unixnu_led_mode) and RO kern.unixnu_pm_settings / kern.unixnu_disp_diag telemetry rows; all host checks PASS."
 
+[[area.evidence]]
+kind = "source"
+reference = "integration/macos27/README.md"
+result = "The integration recipe records the effective macOS source pins and the hardware test that is still outstanding."
+
 [[area]]
 id = "arm64e-os"
 status = "planned"
@@ -1678,6 +1764,11 @@ reference = "patches/xnu-12377/sheng-psci-idle.patch"
 command = "python3 scripts/check-cpufreq-snapshot-host.py && python3 scripts/check-thermal-policy-host.py"
 revision = "71c246473c85d6ee83f388918c6e5de99daf5f99"
 result = "Added XNU PSCI CPU_SUSPEND idle enter/resume hooks with timer migration and PoC cache flush, and refined edge-ep-bg-keep in sheng-edge-prime-cpu.patch; all host checks PASS."
+
+[[area.evidence]]
+kind = "source"
+reference = "integration/macos27/README.md"
+result = "The integration recipe records the effective macOS source pins and the hardware test that is still outstanding."
 
 [[area]]
 id = "video"

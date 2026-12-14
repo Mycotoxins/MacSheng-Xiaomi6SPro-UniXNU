@@ -36,6 +36,10 @@ extern "C" {
 #include "ShengAudioAbi.h"
 }
 #include <IOKit/IOService.h>
+#include <IOKit/IOMessage.h>
+#if defined(XNU_TARGET_OS_OSX) && XNU_TARGET_OS_OSX
+#include <IOKit/pwr_mgt/RootDomain.h>
+#endif
 #include <libkern/OSKextLib.h>
 #include <mach/kmod.h>
 
@@ -61,6 +65,10 @@ extern "C" {volatile uint32_t native_audio_amps[CS35_AMPS][4];}
 // id registers, [10] TX macro MCLK control, [11] VA macro MCLK control, [12] master interrupt status, [13] component parameters,
 // [14] reads that timed out, [15] ms the stage took
 extern "C" {volatile int32_t native_mic_stats[16];}
+extern "C" {
+volatile uint32_t sheng_audio_mic_active;
+void sheng_led_refresh(void) __attribute__((weak_import));
+}
 // After the TX master start: TX macro 0x0/0x4/0x8/0x90, VA macro 0x0/0x4/0x80, master 0x4/0x18/0x1044/0x104c/0x5060/0x5064/0x5000, the TX
 // SoundWire clock pin configuration, the slew register
 extern "C" {volatile uint32_t native_mic_regs[16];}
@@ -155,6 +163,7 @@ struct Audio {
     ShengAudioControl *ctl;
     int16_t *out;
     volatile uint32_t want;            // ShengAudioOutputRunning / ShengAudioInputRunning as the plug-in asks
+    volatile uint32_t wakeSeq, sleepRequested, sleepSeq, sleepAcked;
     volatile uint32_t serving;         // the service accepts requests
     bool running, statusRead, tone;
     uint64_t next, done, first;        // playback periods: next to send, returned so far, the first of this run (all absolute)
@@ -215,6 +224,51 @@ bool nextAnswer(ArAnswer &a, uint32_t ms) {
         if (!gAudio.ringCount) IOLockSleepDeadline(gAudio.lock, &gAudio.ringCount, deadline, THREAD_UNINT);
         IOLockUnlock(gAudio.lock);
     }
+}
+void wakeAudioLoop() {
+    if (!gAudio.lock) return;
+    IOLockLock(gAudio.lock);
+    __atomic_add_fetch(&gAudio.wakeSeq, 1u, __ATOMIC_ACQ_REL);
+    IOLockWakeup(gAudio.lock, &gAudio.ringCount, false);
+    IOLockUnlock(gAudio.lock);
+}
+// Like nextAnswer, but returns immediately when wakeAudioLoop() signals a state/sleep change.
+bool nextServeAnswer(ArAnswer &a, uint32_t ms, uint32_t seenWake) {
+    const uint64_t end = nowMs() + ms;
+    while (nowMs() < end) {
+        uint8_t data[kMessage];
+        uint32_t length = 0;
+        IOSimpleLockLock(gAudio.ringLock);
+        if (gAudio.ringCount) {
+            auto &slot = gAudio.ring[gAudio.ringHead];
+            length = slot.length;
+            memcpy(data, slot.data, length);
+            gAudio.ringHead = (gAudio.ringHead + 1) % kRing;
+            gAudio.ringCount--;
+        }
+        IOSimpleLockUnlock(gAudio.ringLock);
+        if (length) {
+            if (ar_parse(data, length, &a) == ArBad) continue;
+            native_audio_stats[2] = native_audio_stats[2] + 1;
+            native_audio_stats[12] = (int32_t)a.opcode;
+            return true;
+        }
+        if (__atomic_load_n(&gAudio.wakeSeq, __ATOMIC_ACQUIRE) != seenWake) return false;
+        const uint64_t now = nowMs();
+        if (now >= end) return false;
+        uint64_t deadline;
+        clock_interval_to_deadline((uint32_t)(end - now), kMillisecondScale, &deadline);
+        IOLockLock(gAudio.lock);
+        if (!gAudio.ringCount && __atomic_load_n(&gAudio.wakeSeq, __ATOMIC_ACQUIRE) == seenWake)
+            IOLockSleepDeadline(gAudio.lock, &gAudio.ringCount, deadline, THREAD_UNINT);
+        IOLockUnlock(gAudio.lock);
+    }
+    return false;
+}
+void setMicActive(bool active) {
+    const uint32_t value = active ? 1u : 0u;
+    if (__atomic_exchange_n(&sheng_audio_mic_active, value, __ATOMIC_ACQ_REL) != value && sheng_led_refresh)
+        sheng_led_refresh();
 }
 bool send(const uint8_t *packet, uint32_t length) {return length && sheng_adsp_send(gAudio.channel, packet, length) == 0;}
 // Sends an APM command and waits for its basic result (or, for the map, the handle).
@@ -651,6 +705,7 @@ void startInput() {
     gAudio.capNext = gAudio.capDone = 0;
     gAudio.capInFlight = 0;
     gAudio.capturing = true;
+    setMicActive(true);
     while (gAudio.capInFlight < kInFlight && askCapture(gAudio.capNext)) gAudio.capNext++;
     __atomic_or_fetch(&c->state, ShengAudioInputRunning, __ATOMIC_ACQ_REL);
     native_audio_stats[14] = native_audio_stats[14] + (1 << 8);
@@ -659,6 +714,7 @@ void startInput() {
 void stopInput() {
     if (!gAudio.capturing) return;
     gAudio.capturing = false;
+    setMicActive(false);
     uint8_t b[GPR_MAX_PACKET];
     for (uint32_t sg : kMicDown) command(ar_graph_command(b, sizeof b, kPort, ++gAudio.token, AR_OP_GRAPH_STOP, sg), b, AR_OP_GRAPH_STOP);
     __atomic_and_fetch(&gAudio.ctl->state, ~ShengAudioInputRunning, __ATOMIC_ACQ_REL);
@@ -707,11 +763,25 @@ void handle(const ArAnswer &a) {
 }
 
 // Serves requests and answers until the end of time; with ms > 0 it returns after ms (the test tone).
+#if defined(XNU_TARGET_OS_OSX) && XNU_TARGET_OS_OSX
+IONotifier *gAudioSleepNotifier;
+IOReturn audioSleepWake(void *, void *, natural_t, IOService *, void *, vm_size_t);
+#endif
 void serve(uint32_t ms) {
     const uint64_t end = ms ? nowMs() + ms : 0;
     for (;;) {
+#if defined(XNU_TARGET_OS_OSX) && XNU_TARGET_OS_OSX
+        if (!ms && !gAudioSleepNotifier && IOService::getPMRootDomain())
+            gAudioSleepNotifier = registerSleepWakeInterest(audioSleepWake, nullptr, nullptr);
+#endif
+        const uint32_t seenWake = __atomic_load_n(&gAudio.wakeSeq, __ATOMIC_ACQUIRE);
         const uint32_t want = __atomic_load_n(&gAudio.want, __ATOMIC_ACQUIRE);
-        if (!ms) {
+        if (!ms && __atomic_load_n(&gAudio.sleepRequested, __ATOMIC_ACQUIRE)) {
+            gAudio.stopAsked = 0;
+            if (gAudio.running) stopOutput();
+            if (gAudio.capturing) stopInput();
+            __atomic_store_n(&gAudio.sleepAcked, __atomic_load_n(&gAudio.sleepSeq, __ATOMIC_ACQUIRE), __ATOMIC_RELEASE);
+        } else if (!ms) {
             // The path stays up kKeepMs after the plug-in stops: the amplifiers' power-up would cut the start of the next sound.
             if (want & ShengAudioOutputRunning) {gAudio.stopAsked = 0; if (!gAudio.running) startOutput();}
             else if (gAudio.running && !gAudio.stopAsked) gAudio.stopAsked = nowMs();
@@ -720,7 +790,8 @@ void serve(uint32_t ms) {
             if (!(want & ShengAudioInputRunning) && gAudio.capturing) stopInput();
         }
         ArAnswer a;
-        if (nextAnswer(a, gAudio.running || gAudio.capturing ? 100 : 1000)) handle(a);
+        const uint32_t waitMs = gAudio.running || gAudio.capturing ? 100 : 1000;
+        if (ms ? nextAnswer(a, waitMs) : nextServeAnswer(a, waitMs, seenWake)) handle(a);
         if (end && nowMs() >= end) return;
     }
 }
@@ -1115,7 +1186,40 @@ void audioThread(void *, wait_result_t) {
     }
     serve(0);
 }
+
+extern "C" void sheng_audio_sleep_quiesce(void);
+#if defined(XNU_TARGET_OS_OSX) && XNU_TARGET_OS_OSX
+IOReturn audioSleepWake(void *, void *, natural_t message, IOService *, void *, vm_size_t) {
+    switch (message) {
+    case kIOMessageSystemWillSleep:
+        sheng_audio_sleep_quiesce();
+        break;
+    case kIOMessageSystemWillNotSleep:
+    case kIOMessageSystemHasPoweredOn:
+        if (gAudio.lock) {
+            __atomic_store_n(&gAudio.sleepRequested, 0u, __ATOMIC_RELEASE);
+            wakeAudioLoop();
+        }
+        break;
+    default:
+        break;
+    }
+    return kIOReturnSuccess;
+}
+#endif
 }  // namespace
+
+extern "C" void sheng_audio_sleep_quiesce(void) {
+    if (!__atomic_load_n(&gAudio.serving, __ATOMIC_ACQUIRE)) return;
+    const uint32_t already = __atomic_exchange_n(&gAudio.sleepRequested, 1u, __ATOMIC_ACQ_REL);
+    const uint32_t seq = already ? __atomic_load_n(&gAudio.sleepSeq, __ATOMIC_ACQUIRE)
+                                 : __atomic_add_fetch(&gAudio.sleepSeq, 1u, __ATOMIC_ACQ_REL);
+    wakeAudioLoop();
+    for (unsigned i = 0; i < 100u; ++i) {
+        if ((int32_t)(__atomic_load_n(&gAudio.sleepAcked, __ATOMIC_ACQUIRE) - seq) >= 0) break;
+        IOSleep(5);
+    }
+}
 
 // The plug-in's record of unanswered properties (ShengAudioDiag in the control page), for the log.
 extern "C" const ShengAudioDiag *sheng_audio_diag(void) {
@@ -1143,7 +1247,7 @@ extern "C" int sheng_audio_request(uint32_t selector) {
     case ShengAudioStopInput: __atomic_and_fetch(&gAudio.want, ~ShengAudioInputRunning, __ATOMIC_ACQ_REL); break;
     default: return -1;
     }
-    IOLockWakeup(gAudio.lock, &gAudio.ringCount, false);
+    wakeAudioLoop();
     return 0;
 }
 

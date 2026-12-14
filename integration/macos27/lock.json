@@ -1,0 +1,23 @@
+{
+  "core": "46e733132a52b16fb92f12802cfbe244814e6f2b",
+  "uefi": "54b23397f7fb41c590f22d7f6891f1584f42fe77",
+  "prs": {
+    "324": "c385e25e4f6588e25ec745429eb962460412e4f6",
+    "351": "3014db88f04d6a4c8cb58220264a900eb068f51a",
+    "352": "f6f0a689183180b0c1d3a8bd50c89373f8336991",
+    "355": "c78a0a3ad17b3beb1c28eaa34d4ef163642e6851",
+    "366": "46e733132a52b16fb92f12802cfbe244814e6f2b"
+  },
+  "core_modules": {
+    "drivers/Adreno740": "fabdf173f4de125f4e5d09c961539658694e95f6",
+    "drivers/AdrenoMetal": "bfb49d4e7230e03898a51dea0d51c2ba79e69645",
+    "kits/XnuPrelink": "cece654a0d2eb258acd6ec0d221ff0ccf7a47b64"
+  },
+  "companions": {
+    "ArmCpu": "071fc8efce52268918ce8d839c6a2721ab3d8bbf",
+    "GopFramebuffer": "f39d82b40cab5a77c9f54c78585e58a6b46dc28e",
+    "QcaBluetooth": "34db3aed7a73ccc3834c2b5b413c2ad053065487"
+  },
+  "ath12k": "9f32a5e3ea0f67072be63605d5d1c45edfe0416e",
+  "rustflags": "-C llvm-args=-enable-machine-outliner=never"
+}

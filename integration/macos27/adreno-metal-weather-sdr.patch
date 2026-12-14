@@ -1,0 +1,84 @@
+diff --git a/NativeBridgeMetalFrontend.mm b/NativeBridgeMetalFrontend.mm
+index c73ef32..aad2c53 100644
+--- a/NativeBridgeMetalFrontend.mm
++++ b/NativeBridgeMetalFrontend.mm
+@@ -6773,6 +6773,44 @@ static BOOL flagArgAnswer(id,SEL cmd,NSUInteger arg) {return askAnswer(cmd,arg)!
+ #include "ShengCglCompatibility.h"
+ #include "ShengPhotosCompatibility.h"
+ #include "ShengPreviewAlpha.h"
++#include "ShengWeatherCompatibility.h"
++
++static void (*gWeatherSetPixelFormat)(id, SEL, NSUInteger);
++static void weatherSetPixelFormat(id layer, SEL sel, NSUInteger format) {
++ Dl_info caller = {};
++ if (format >= 552 && format <= 555 && dladdr(__builtin_return_address(0), &caller)) {
++  const auto fallback = sheng_weather::layerPixelFormat(getprogname(), caller.dli_fname, format);
++  if (fallback != format) {
++   static dispatch_once_t logged;
++   dispatch_once(&logged, ^{
++    os_log(OS_LOG_DEFAULT, "sheng-weather: WeatherUI display layer uses SDR (%lu to %lu)",
++           (unsigned long)format, (unsigned long)fallback);
++   });
++   format = fallback;
++  }
++ }
++ gWeatherSetPixelFormat(layer, sel, format);
++}
++
++static void installWeatherPixelFormatCompatibility() {
++ if (strcmp(getprogname(), "Weather") != 0 ||
++     ![[NSBundle mainBundle].bundleIdentifier isEqualToString:@"com.apple.weather"]) return;
++ Class layer = objc_lookUpClass("CAMetalLayer");
++ if (!layer) return;
++ SEL selector = sel_registerName("setPixelFormat:");
++ Method method = class_getInstanceMethod(layer, selector);
++ if (!method || method_getNumberOfArguments(method) != 3) return;
++ char result[8] = {}, argument[8] = {};
++ method_getReturnType(method, result, sizeof(result));
++ method_getArgumentType(method, 2, argument, sizeof(argument));
++ if (strcmp(result, "v") != 0 || strcmp(argument, @encode(NSUInteger)) != 0) return;
++ static dispatch_once_t installed;
++ dispatch_once(&installed, ^{
++  gWeatherSetPixelFormat = reinterpret_cast<decltype(gWeatherSetPixelFormat)>(method_getImplementation(method));
++  method_setImplementation(method, reinterpret_cast<IMP>(weatherSetPixelFormat));
++ });
++}
++
+ 
+ static id (*gPreviewOriginalAlpha)(id, SEL, id, const void *);
+ static id previewClampAlpha(id klass, SEL sel, id image, const void *colorSpace) {
+@@ -6916,6 +6954,7 @@ static void fillBaseLimits(id device) {
+ static void installAnswers(Class cls) {
+ #if TARGET_OS_OSX
+  installPhotosColorFormatCompatibility();
++ installWeatherPixelFormatCompatibility();
+  installPreviewAlphaCompatibility();
+ #endif
+  uint32_t kind=0;
+diff --git a/ShengWeatherCompatibility.h b/ShengWeatherCompatibility.h
+new file mode 100644
+index 0000000..4ca2bde
+--- /dev/null
++++ b/ShengWeatherCompatibility.h
+@@ -0,0 +1,21 @@
++// SPDX-License-Identifier: MIT
++#pragma once
++
++#include <cstring>
++
++namespace sheng_weather {
++inline unsigned long layerPixelFormat(const char *name, const char *image,
++                                      unsigned long format) {
++    if (format < 552 || format > 555 || !name || !image ||
++        std::strcmp(name, "Weather") != 0) return format;
++    const auto length = std::strlen(image);
++    const auto endsWith = [image, length](const char *suffix) {
++        const auto n = std::strlen(suffix);
++        return length >= n && std::strcmp(image + length - n, suffix) == 0;
++    };
++    if (!endsWith("/WeatherUI.framework/Versions/A/WeatherUI") &&
++        !endsWith("/WeatherUI.framework/WeatherUI")) return format;
++    // Preserve the format's linear or sRGB encoding when selecting BGRA8 SDR.
++    return (format & 1) ? 81 : 80;
++}
++}

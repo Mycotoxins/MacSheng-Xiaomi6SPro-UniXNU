@@ -61,6 +61,8 @@ static int (*volatile gAwdlKernelRequest)(unsigned long, void *, void *, uint32_
 static volatile bool gAwdlLink;
 static volatile bool gAwdlEnabled;
 
+#include "WifiAwdlRequestRoute.h"
+
 #define SHENG_SIOCSA80211 0x802869c8UL   // _IOW('i', 200, struct apple80211req)
 #define SHENG_SIOCGA80211 0xc02869c9UL   // _IOWR('i', 201, struct apple80211req)
 #define SHENG_A80211_IOC_CARD_CAPS         12
@@ -375,7 +377,10 @@ public:
                                 reqType == SHENG_A80211_IOC_GATEWAY_ADDRESS)) {
                         result = 0;
                     } else {
-                        result = static_cast<IOReturn>(handler(code, input + kRequestAt, input + kDataAt, length));
+                        auto awdlHandler = gAwdlKernelRequest;
+                        auto selected = sheng_awdl_route_shared_options(isAwdl, gAwdlEnabled, awdlHandler != nullptr, reqType)
+                            ? awdlHandler : handler;
+                        result = static_cast<IOReturn>(selected(code, input + kRequestAt, input + kDataAt, length));
                         if (!result && !set && !isAwdl && gAwdlEnabled && reqType == SHENG_A80211_IOC_CARD_CAPS) {
                             uint32_t capsLen = 0;
                             memcpy(&capsLen, input + kRequestAt + 24, 4);
@@ -446,6 +451,10 @@ public:
             if (!request || !arg1) return ENXIO;
             if (!isAwdl && gAwdlEnabled) {
                 sheng_apple80211req_wire *rq = static_cast<sheng_apple80211req_wire *>(arg1);
+                auto awdlRequest = gAwdlRequest;
+                if (sheng_awdl_route_shared_options(false, gAwdlEnabled, awdlRequest != nullptr, rq->req_type)) {
+                    return awdlRequest(cmd, arg1);
+                }
                 if (cmd == SHENG_SIOCSA80211 && rq->req_type == SHENG_A80211_IOC_VIRTUAL_IF_CREATE) {
                     uint32_t role = static_cast<uint32_t>(rq->req_val);
                     if (rq->req_data && rq->req_len >= 16) {

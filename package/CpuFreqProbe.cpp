@@ -85,7 +85,10 @@ extern volatile uint32_t native_legacy_panel_off __attribute__((weak_import));
 extern volatile uint32_t sheng_thermal_pressure_level __attribute__((weak_import));
 extern volatile uint32_t sheng_sched_low_power __attribute__((weak_import));
 extern volatile uint32_t sheng_gpu_busy_pm __attribute__((weak_import));
+// Optional board provider. Without it, display transitions leave AWDL state unchanged.
+#if defined(SHENG_HAS_AWDL_PANEL_POWER) && SHENG_HAS_AWDL_PANEL_POWER
 extern void sheng_wifi_awdl_panel_power(int on) __attribute__((weak_import));
+#endif
 extern int sheng_edge_prime_cpu __attribute__((weak_import));
 bool sheng_sched_has_active_gpu_render(void) __attribute__((weak_import));
 uint32_t sheng_sched_cpu_running_role(int cpuid) __attribute__((weak_import));
@@ -1358,7 +1361,9 @@ void governorThread(void *, wait_result_t) {
         IOLockUnlock(gLock);
         if (panelOff != gLastAwdlPanelOff) {
             gLastAwdlPanelOff = panelOff;
+#if defined(SHENG_HAS_AWDL_PANEL_POWER) && SHENG_HAS_AWDL_PANEL_POWER
             if (&sheng_wifi_awdl_panel_power) sheng_wifi_awdl_panel_power(panelOff ? 0 : 1);
+#endif
         }
         const bool sleepingNow = (&sheng_system_sleeping != nullptr &&
             __atomic_load_n(&sheng_system_sleeping, __ATOMIC_ACQUIRE) != 0);
