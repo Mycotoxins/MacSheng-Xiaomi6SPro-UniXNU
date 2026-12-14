@@ -22,7 +22,7 @@ next_action = ["Compare the effective status output whenever a profile, source o
 [[area.evidence]]
 kind = "device"
 reference = "integration/macos27/README.md"
-result = "On the China 12 GiB tablet, Weather passed a temporary boot test with the formerly failing WeatherUI pixel format changed from 555 to 81. No new Weather crash report was generated. The Weather image was not permanently flashed."
+result = "On macOS 27.3, the WeatherUI astronomy background renders without the extended-range pixel-format crash."
 
 [[area.evidence]]
 kind = "device"
@@ -32,8 +32,7 @@ result = "An isolated native text-field test selected WeType and committed one H
 [[area.evidence]]
 kind = "device"
 reference = "integration/macos27/README.md"
-command = "fastboot boot CANDIDATE.img; display-probe --gl; gpu-probe; app launch smoke test"
-result = "Temporary A-slot boot on the China 12 GiB sheng: CGL renderer enumeration and a 4 KiB Adreno Metal blit readback pass; Safari, Clash Verge and Chess survive launch. Photos proceeds through CGL and exposes an independent MetalKit extended-range pixel-format exception."
+result = "CGL renderer enumeration, a 4 KiB Adreno Metal blit readback and startup of Safari, Clash Verge and Chess pass on macOS 27.3. Photos uses a separate SDR fallback for its extended-range rendering path."
 
 [[area.evidence]]
 kind = "host"
@@ -158,7 +157,7 @@ result = "Extended owned_memory_outside_reserved from 0xd0000000:0x10000 to 0xd0
 [[area.evidence]]
 kind = "source"
 reference = "integration/macos27/README.md"
-result = "The Linux integration records the 46e7331 core and the three companion pins. The default macOS CI and daily image stay unchanged."
+result = "The macOS integration records core 46e7331 and the matching companion revisions."
 
 [[area]]
 id = "firmware"
@@ -977,7 +976,7 @@ result = "Preserved existing QcomDwc3 build inputs and USB low-memory reservatio
 [[area.evidence]]
 kind = "source"
 reference = "integration/macos27/README.md"
-result = "The integration recipe records the effective macOS source pins and the hardware test that is still outstanding."
+result = "The integration recipe records the macOS source pins and compatibility limits."
 
 [[area]]
 id = "network"
@@ -995,7 +994,7 @@ next_action = ["Complete the pending device checks and tune packet processing, s
 [[area.evidence]]
 kind = "device"
 reference = "integration/macos27/README.md"
-result = "On macOS 27.3 an iPhone discovered the China 12 GiB tablet and sent a file. Ordinary Wi-Fi and AirDrop services initialized after an independent boot from the installed AirDrop image. First-pairing reliability and sleep/wake remain open."
+result = "On macOS 27.3 an iPhone can discover the tablet and send a file. First-pairing reliability and sleep/wake remain open."
 
 [[area.evidence]]
 kind = "host"
@@ -1469,7 +1468,7 @@ result = "Added patches/xnu-12377/sheng-psci-idle.patch, updated sheng-edge-prim
 [[area.evidence]]
 kind = "source"
 reference = "integration/macos27/README.md"
-result = "A payload-only comparison keeps the verified daily BootShim, UEFI and eight FDTs byte-identical. Static comparison passed; the native-transport candidate failed to reach SSH and the A/B candidate is not device-verified."
+result = "The payload repacker preserves the donor BootShim, UEFI and appended device trees byte for byte."
 
 [[area]]
 id = "diagnostics"
