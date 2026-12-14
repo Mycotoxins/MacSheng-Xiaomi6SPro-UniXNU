@@ -15,6 +15,33 @@ The comparison below uses
 [`UniXNU/UniXNU-sheng`](https://github.com/UniXNU/UniXNU-sheng) at `639d6a0`
 as its upstream baseline.
 
+## Fixed problems on macOS 27.3
+
+Verified on the China-market 12 GiB `sheng` running `26C5035r`. The last
+column describes what was tested, not support for every use of the app.
+
+| Before the fix | What changed | Verification |
+| --- | --- | --- |
+| Safari, Clash Verge and Chess quit at launch | Supplied a legacy GPU compatibility response only to the CGL renderer. | All three passed startup; CGL enumeration and a Metal blit passed. |
+| Photos quit at launch even after the CGL fix | The Photos/Tungsten display view falls back to SDR for the unsupported extended-range format. | Photos opened and stayed running; photo-library contents were not part of the test. |
+| Preview briefly showed a blurred screenshot, then went black | Preview uses Core Image's built-in alpha clamp instead of the failing legacy shader path. | The original screenshot displayed normally; synthetic PNG, transparent PNG and JPEG tests passed. |
+| AirDrop could not discover the tablet | Corrected Wi-Fi P2P request routing and AWDL activation. | An iPhone discovered the tablet and sent a file. The installed AirDrop build rebooted with Wi-Fi and AirDrop services active. |
+| Weather quit when loading its animated background | Weather's background layer falls back to a supported SDR pixel format. | No crash on a **temporary test boot**. The patch is published, but the Weather build was **not permanently flashed**. |
+
+## Known issues
+
+| Issue | Current status |
+| --- | --- |
+| WeChat Input / WeType | **Not fixed.** A controlled test could select WeType and enter a Han character after a per-user registration change, but the problem persists in normal use. The registration helper is diagnostic, not a confirmed fix. |
+| Apps grid missing third-party apps | **Not fixed.** Dinox and Douyin are searchable in Spotlight and registered, but visibility in the Apps grid has not been restored and verified. |
+| System sleep and wake | **Not working on the tested setup.** Display standby is separate; Wi-Fi and AirDrop after system sleep remain untested. |
+| AirDrop first pairing | A first code confirmation stalled once; a retry succeeded. Reliability with an unpaired device and transfer in the reverse direction are not verified. |
+| App Store | End-to-end sign-in, download and installation are not verified. |
+| iPhone Mirroring | Not verified; distinct from AirDrop and AirPlay. |
+
+See the [macOS integration and test notes](integration/macos27/README.md)
+and the [detailed issue record](docs/macos27-known-issues.md).
+
 ## Changes in this fork
 
 | Area | Change |
@@ -29,25 +56,6 @@ The boot image must match the installed macOS root and its Data seed. Build
 with the matching UEFI and your own inputs. Device-specific images include the
 platform seed and are kept outside this public fork. The [porting record](porting.toml)
 holds subsystem evidence and test limits.
-
-## Verified on macOS 27.3
-
-- **Application launch:** The scoped CGL fix restored Safari, Clash Verge
-  and Chess startup. Photos passed startup with a separate SDR fallback.
-- **Preview:** The screenshot rendering fix passed PNG, transparent PNG
-  and JPEG tests; a synthetic image test covered five alpha cases.
-- **AirDrop:** An iPhone successfully sent a file to the tablet. The
-  AirDrop build also rebooted from the installed startup slot with Wi-Fi
-  and AirDrop services active.
-- **Weather:** The astronomy background no longer crashed in the
-  temporary hardware test. The tested Weather build was not permanently
-  flashed.
-- **WeType:** Per-user input source registration restored selection and
-  Han character input in a native test field.
-
-See the [pinned build and verification recipe](integration/macos27/README.md)
-and [known issues](docs/macos27-known-issues.md), including the Apps grid,
-system sleep/wake, App Store, and iPhone Mirroring.
 
 ## Structure
 

@@ -27,7 +27,7 @@ result = "On the China 12 GiB tablet, Weather passed a temporary boot test with 
 [[area.evidence]]
 kind = "device"
 reference = "scripts/macos/register-wetype.swift"
-result = "After the two WeType input-source records were added for the desktop user, the input source selected correctly and a native test field committed a Han character. The built-in Chinese input method passed the same test."
+result = "An isolated native text-field test selected WeType and committed one Han character after the two input-source records were added. The problem persists in normal use; this diagnostic does not qualify WeType as fixed."
 
 [[area.evidence]]
 kind = "device"

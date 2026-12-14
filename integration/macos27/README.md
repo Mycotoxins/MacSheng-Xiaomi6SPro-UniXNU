@@ -187,14 +187,14 @@ independent boot from the installed AirDrop image. One first pairing
 attempt stalled; a retry succeeded. Sleep/wake and first pairing on a
 fresh peer still need separate validation.
 
-## WeType per-user registration
+## WeType diagnostic only (unresolved)
 
 If the official WeType is installed and enabled but cannot be selected
 (`TISSelectInputSource` returns `-50`), macOS 27 can be missing its separate
-third-party input source entries. On sheng, adding the two WeType entries
-restored switching and committed a Han character in a native AppKit test
-field; the built-in input method passed the same test. This is a
-per-user preference repair, not a firmware or input-method binary change.
+third-party input source entries. In a controlled test on sheng, adding those entries let the isolated native
+test field select WeType and commit a Han character. This did not fix the
+problem in normal use. Do not treat the helper as a release fix or run it
+as part of image installation. The input method binary is not changed.
 A related macOS 27 case is documented by
 [Qingjian #209](https://github.com/qingjian-team/qingjian/issues/209).
 
