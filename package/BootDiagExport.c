@@ -233,7 +233,6 @@ SYSCTL_PROC(_kern, OID_AUTO, unixnu_awdl_rxcfg, CTLTYPE_INT | CTLFLAG_RW | CTLFL
 
 #include "ShengPowerPolicy.h"
 #define BDE_DC __attribute__((section("__DATA_CONST,__const")))
-#define BL_DC_STR BDE_DC
 extern volatile uint32_t native_legacy_panel_off __attribute__((weak_import));
 extern volatile uint32_t sheng_system_sleeping __attribute__((weak_import));
 extern int armcpu_psci_idle_control(int set, int value) __attribute__((weak_import));
@@ -254,6 +253,12 @@ extern volatile int32_t boot_reset_wdt_sleep[3] __attribute__((weak_import));
 extern volatile uint32_t native_backlight_bl_en[6] __attribute__((weak_import));
 extern int sheng_display_standby_diag_row(unsigned idx, char *buf, size_t cap) __attribute__((weak_import));
 extern size_t native_ufs_stats_text(char *buf, size_t cap) __attribute__((weak_import));
+extern volatile uint32_t native_wifi_aspm[6] __attribute__((weak_import));
+extern volatile uint32_t native_touch_stage_done __attribute__((weak_import));
+extern volatile uint32_t native_touch_frames __attribute__((weak_import));
+extern volatile int native_touch_error __attribute__((weak_import));
+extern volatile uint32_t native_touch_irq_stats[4] __attribute__((weak_import));
+extern volatile uint32_t native_touch_wake_diag[6] __attribute__((weak_import));
 
 static int unixnu_require_root(const struct sysctl_req *req) {
   if (!req->newptr) return 0;
@@ -322,6 +327,40 @@ static const char d_disp_standby[] BDE_DC = "Opt-in display pipeline standby mod
 SYSCTL_PROC(_kern, OID_AUTO, unixnu_disp_standby, CTLTYPE_INT | CTLFLAG_RW | CTLFLAG_LOCKED,
             NULL, 0, unixnu_disp_standby, "I", d_disp_standby);
 
+extern int sheng_panel_power_control(int set, int value) __attribute__((weak_import));
+extern int sheng_panel_power_stats(uint32_t out[8]) __attribute__((weak_import));
+static int unixnu_panel_bias_sleep SYSCTL_HANDLER_ARGS {
+#pragma unused(arg1, arg2)
+  if (!&sheng_panel_power_control) return ENOTSUP;
+  const int auth = unixnu_require_root(req);
+  if (auth) return auth;
+  int value = sheng_panel_power_control(0, 0);
+  const int error = sysctl_handle_int(oidp, &value, 0, req);
+  if (error || !req->newptr) return error;
+  const int rc = sheng_panel_power_control(1, value);
+  return rc == -2 ? EINVAL : rc == -1 ? ENOMEM : rc ? ENODEV : 0;
+}
+static const char d_panel_bias_sleep[] BDE_DC =
+    "Panel bias off in standby (0=keep, 1=only for platform sleep, 2=every screen-off); the wake powers the panel up from cold";
+SYSCTL_PROC(_kern, OID_AUTO, unixnu_panel_bias_sleep, CTLTYPE_INT | CTLFLAG_RW | CTLFLAG_LOCKED,
+            NULL, 0, unixnu_panel_bias_sleep, "I", d_panel_bias_sleep);
+
+extern int sheng_cpufreq_bright_save_control(int set, int value) __attribute__((weak_import));
+static int unixnu_bright_save SYSCTL_HANDLER_ARGS {
+#pragma unused(arg1, arg2)
+  if (!&sheng_cpufreq_bright_save_control) return ENOTSUP;
+  const int auth = unixnu_require_root(req);
+  if (auth) return auth;
+  int value = sheng_cpufreq_bright_save_control(0, 0);
+  if (value < 0) return ENOTSUP;
+  const int error = sysctl_handle_int(oidp, &value, 0, req);
+  if (error || !req->newptr) return error;
+  return sheng_cpufreq_bright_save_control(1, value) < 0 ? EINVAL : 0;
+}
+static const char d_bright_save[] BDE_DC = "Bright-screen CPU/DDR/GPU idle saver (0=off, 1=Wave B1)";
+SYSCTL_PROC(_kern, OID_AUTO, unixnu_bright_save, CTLTYPE_INT | CTLFLAG_RW | CTLFLAG_LOCKED,
+            NULL, 0, unixnu_bright_save, "I", d_bright_save);
+
 extern int armcpu_sleep_psci_control(int set, uint32_t value) __attribute__((weak_import));
 static int unixnu_sleep_psci SYSCTL_HANDLER_ARGS {
 #pragma unused(arg1, arg2)
@@ -338,6 +377,55 @@ static int unixnu_sleep_psci SYSCTL_HANDLER_ARGS {
 static const char d_sleep_psci[] BDE_DC = "Platform sleep deep wait PSCI power_state (0=WFI, 0x41000044=cluster power collapse)";
 SYSCTL_PROC(_kern, OID_AUTO, unixnu_sleep_psci, CTLTYPE_INT | CTLFLAG_RW | CTLFLAG_LOCKED,
             NULL, 0, unixnu_sleep_psci, "I", d_sleep_psci);
+
+extern int native_ufs_ah8_control(int set, int value) __attribute__((weak_import));
+static int unixnu_ufs_ah8 SYSCTL_HANDLER_ARGS {
+#pragma unused(arg1, arg2)
+  if (!&native_ufs_ah8_control) return ENOTSUP;
+  const int auth = unixnu_require_root(req);
+  if (auth) return auth;
+  int value = native_ufs_ah8_control(0, 0);
+  if (value < 0) return ENOTSUP;
+  const int error = sysctl_handle_int(oidp, &value, 0, req);
+  if (error || !req->newptr) return error;
+  return native_ufs_ah8_control(1, value) < 0 ? EINVAL : 0;
+}
+static const char d_ufs_ah8[] BDE_DC = "UFS Auto-Hibern8 idle timer in ms (0=off, 1..1000)";
+SYSCTL_PROC(_kern, OID_AUTO, unixnu_ufs_ah8, CTLTYPE_INT | CTLFLAG_RW | CTLFLAG_LOCKED,
+            NULL, 0, unixnu_ufs_ah8, "I", d_ufs_ah8);
+
+extern volatile uint32_t native_ufs_readv_enabled __attribute__((weak_import));
+static int unixnu_ufs_readv SYSCTL_HANDLER_ARGS {
+#pragma unused(arg1, arg2)
+  if (!&native_ufs_readv_enabled) return ENOTSUP;
+  const int auth = unixnu_require_root(req);
+  if (auth) return auth;
+  int value = (int)__atomic_load_n(&native_ufs_readv_enabled, __ATOMIC_ACQUIRE);
+  const int error = sysctl_handle_int(oidp, &value, 0, req);
+  if (error || !req->newptr) return error;
+  if (value != 0 && value != 1) return EINVAL;
+  __atomic_store_n(&native_ufs_readv_enabled, (uint32_t)value, __ATOMIC_RELEASE);
+  return 0;
+}
+static const char d_ufs_readv[] BDE_DC = "UFS pipelined multi-slot store reads (0=single run, 1=pipelined)";
+SYSCTL_PROC(_kern, OID_AUTO, unixnu_ufs_readv, CTLTYPE_INT | CTLFLAG_RW | CTLFLAG_LOCKED,
+            NULL, 0, unixnu_ufs_readv, "I", d_ufs_readv);
+
+extern int sheng_wifi_aspm_control(int set, int value) __attribute__((weak_import));
+static int unixnu_wifi_aspm SYSCTL_HANDLER_ARGS {
+#pragma unused(arg1, arg2)
+  if (!&sheng_wifi_aspm_control) return ENOTSUP;
+  const int auth = unixnu_require_root(req);
+  if (auth) return auth;
+  int value = sheng_wifi_aspm_control(0, 0);
+  if (value < 0) return ENOTSUP;
+  const int error = sysctl_handle_int(oidp, &value, 0, req);
+  if (error || !req->newptr) return error;
+  return sheng_wifi_aspm_control(1, value) < 0 ? EINVAL : 0;
+}
+static const char d_wifi_aspm[] BDE_DC = "WCN7850 PCIe ASPM L1 post-load control (0=off, 1=L1)";
+SYSCTL_PROC(_kern, OID_AUTO, unixnu_wifi_aspm, CTLTYPE_INT | CTLFLAG_RW | CTLFLAG_LOCKED,
+            NULL, 0, unixnu_wifi_aspm, "I", d_wifi_aspm);
 
 extern volatile uint32_t sheng_wifi_sleep_off_enabled __attribute__((weak_import));
 extern volatile uint32_t sheng_wifi_sleep_stats[6] __attribute__((weak_import));
@@ -457,7 +545,7 @@ static int unixnu_disp_diag SYSCTL_HANDLER_ARGS {
            ex ? ex[0] : 0u, ex ? ex[1] : 0u, ex ? ex[2] : 0u, ex ? ex[3] : 0u, ex ? ex[4] : 0u);
   }
   if (&native_gpu_llcc) {
-    static const char f_llcc[] BL_DC_STR =
+    static const char f_llcc[] BDE_DC =
       "[gpu llcc] en=%u gpu=%u htw=%u rep=%u ver=0x%x banks=%u r0=0x%x r1=0x%x st=%x>%x/%x>%x fail=%u:0x%x:0x%x\n";
     const volatile uint32_t *lc = native_gpu_llcc;
     DD_PUT(f_llcc, lc[0], lc[1], lc[2], lc[3], lc[4], lc[5], lc[10], lc[11],
@@ -495,14 +583,6 @@ static int unixnu_disp_diag SYSCTL_HANDLER_ARGS {
     DD_PUT(f_sdp, armcpu_sleep_deep[0], armcpu_sleep_deep[1], armcpu_sleep_deep[2], armcpu_sleep_deep[3], armcpu_sleep_deep[4],
            (int32_t)armcpu_sleep_deep[5], armcpu_sleep_deep[6], armcpu_sleep_deep[7], ws ? ws[0] : 0, ws ? ws[1] : 0, ws ? ws[2] : 0);
   }
-  if (&sheng_wifi_sleep_stats && &sheng_wifi_sleep_off_enabled &&
-      (sheng_wifi_sleep_off_enabled != 0u || sheng_wifi_sleep_stats[0] != 0u)) {
-    static const char f_wsl[] BDE_DC =
-      "[wifi sleep] en=%u off=%u on=%u already_off=%u now_off=%u m3=%u m3_last=%d\n";
-    DD_PUT(f_wsl, sheng_wifi_sleep_off_enabled, sheng_wifi_sleep_stats[0], sheng_wifi_sleep_stats[1],
-           sheng_wifi_sleep_stats[2], sheng_wifi_sleep_stats[3], sheng_wifi_sleep_stats[4],
-           (int32_t)sheng_wifi_sleep_stats[5]);
-  }
   if (&armcpu_stats_row) {
     char crow[256];
     static const char f_crow[] BDE_DC = "%s\n";
@@ -520,10 +600,32 @@ static int unixnu_disp_diag SYSCTL_HANDLER_ARGS {
   if (&sheng_display_standby_diag_row) {
     char drow[256];
     static const char f_drow[] BDE_DC = "%s\n";
-    for (unsigned di = 0; di < 5; ++di) {
+    for (unsigned di = 0; di < 6; ++di) {
       if (!sheng_display_standby_diag_row(di, drow, sizeof drow)) break;
       DD_PUT(f_drow, drow);
     }
+  }
+  if (&sheng_panel_power_stats && &sheng_panel_power_control) {
+    uint32_t pp[8];
+    if (sheng_panel_power_stats(pp)) {
+      static const char f_pp[] BDE_DC =
+        "[panel power] en=%d cuts=%u cold_ups=%u inits=%u init_fail=%u fail_at=%u refused=%u up_ms=%u pps=%d\n";
+      DD_PUT(f_pp, sheng_panel_power_control(0, 0), pp[0], pp[1], pp[2], pp[3], pp[4], pp[5], pp[6], (int32_t)pp[7]);
+    }
+  }
+  if (&native_wifi_aspm && native_wifi_aspm[0]) {
+    static const char f_waspm[] BDE_DC =
+      "[wifi aspm] rdy=%u sup=%u en=%u rc_cap=0x%x ep_cap=0x%x ctl=0x%x\n";
+    const volatile uint32_t *wa = native_wifi_aspm;
+    DD_PUT(f_waspm, wa[0], wa[1], wa[2], wa[3], wa[4], wa[5]);
+  }
+  if (&sheng_wifi_sleep_stats && &sheng_wifi_sleep_off_enabled &&
+      (sheng_wifi_sleep_off_enabled != 0u || sheng_wifi_sleep_stats[0] != 0u)) {
+    static const char f_wsl[] BDE_DC =
+      "[wifi sleep] en=%u off=%u on=%u already_off=%u now_off=%u m3=%u m3_last=%d\n";
+    DD_PUT(f_wsl, sheng_wifi_sleep_off_enabled, sheng_wifi_sleep_stats[0], sheng_wifi_sleep_stats[1],
+           sheng_wifi_sleep_stats[2], sheng_wifi_sleep_stats[3], sheng_wifi_sleep_stats[4],
+           (int32_t)sheng_wifi_sleep_stats[5]);
   }
   if (&native_ufs_stats_text) {
     char urow[384];
@@ -533,6 +635,21 @@ static int unixnu_disp_diag SYSCTL_HANDLER_ARGS {
       static const char f_ufs[] BDE_DC = "[ufs] %s\n";
       DD_PUT(f_ufs, urow);
     }
+  }
+  if (&native_touch_stage_done) {
+    static const char f_touch[] BDE_DC =
+      "[touch] st=%u fr=%u err=%d irq=%u/%u/%u wake=%u/%u/%u/%u rc=%d fw=0x%x\n";
+    const uint32_t i0 = &native_touch_irq_stats ? native_touch_irq_stats[0] : 0u;
+    const uint32_t i1 = &native_touch_irq_stats ? native_touch_irq_stats[1] : 0u;
+    const uint32_t i2 = &native_touch_irq_stats ? native_touch_irq_stats[2] : 0u;
+    const uint32_t w0 = &native_touch_wake_diag ? native_touch_wake_diag[0] : 0u;
+    const uint32_t w1 = &native_touch_wake_diag ? native_touch_wake_diag[1] : 0u;
+    const uint32_t w2 = &native_touch_wake_diag ? native_touch_wake_diag[2] : 0u;
+    const uint32_t w3 = &native_touch_wake_diag ? native_touch_wake_diag[3] : 0u;
+    const int32_t w4 = &native_touch_wake_diag ? (int32_t)native_touch_wake_diag[4] : 0;
+    const uint32_t w5 = &native_touch_wake_diag ? native_touch_wake_diag[5] : 0u;
+    DD_PUT(f_touch, native_touch_stage_done, &native_touch_frames ? native_touch_frames : 0u,
+           &native_touch_error ? native_touch_error : 0, i0, i1, i2, w0, w1, w2, w3, w4, w5);
   }
 #undef DD_PUT
   text[len] = 0;

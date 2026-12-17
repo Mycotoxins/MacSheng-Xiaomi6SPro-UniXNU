@@ -19,6 +19,15 @@
 #include <pexpert/pexpert.h>
 #include <string.h>
 #include "ShengDisplayStandby.h"
+extern "C" {
+int armcpu_spi_attach(uint32_t intid, bool edge, void (*fn)(void *), void *ctx, uint32_t *outCpu, uint64_t *outAffinity) __attribute__((weak_import));
+// ShengPanelPower.cpp (kern.unixnu_panel_bias_sleep): panel rails and reset across standby;
+// same board archive, so direct calls avoid adding GOT entries to kernel __DATA.
+int sheng_panel_power_wanted(int system_sleep);
+int sheng_panel_power_is_off(void);
+int sheng_panel_power_off(void);
+int sheng_panel_power_on(int (*send)(void *ctx, const uint8_t *packet, uint32_t bytes), void *ctx);
+}
 
 static inline void cleanDmaLine(const void *va) {
     __asm__ volatile("dc civac, %0\n\tdsb sy" :: "r"(va) : "memory");
@@ -32,6 +41,7 @@ struct Region {
 
 struct StandbyState {
     Region dispCc;
+    Region mdss;
     Region mdp;
     Region dsi[2];
     Region dmaRegion;
@@ -59,6 +69,17 @@ struct StandbyState {
     uint32_t awakeEvent;
     bool active;
     bool workerStarted;
+
+    // Hardware DPU VBlank IRQ (GIC_SPI 83 -> MDSS -> MDP INTF_1 VSYNC bit 27)
+    bool vblankEnabled;
+    volatile uint32_t vblankWanted;
+    volatile uint32_t vblankSuspended;
+    volatile uint32_t vblankFaulted;
+    volatile uint32_t vblankSpurious;
+    volatile uint64_t vblankIrqs;
+    volatile uint64_t lastVblankAbs;
+    void (*volatile vblankCb)(void *);
+    void *volatile vblankCtx;
 
     sheng_disp_standby_audit audit;
     sheng_disp_standby_audit cachedRow;
@@ -197,6 +218,12 @@ void sampleAuditLocked(StandbyState *st) {
             d.intr_ctrl = rd32(va, sheng_dsi_reg_off(SHENG_DSI_XML_INTR_CTRL));
         }
     }
+    a.vblank_enabled = st->vblankEnabled ? 1u : 0u;
+    a.vblank_armed = __atomic_load_n(&st->vblankWanted, __ATOMIC_RELAXED) ? 1u : 0u;
+    a.vblank_suspended = __atomic_load_n(&st->vblankSuspended, __ATOMIC_RELAXED) ? 1u : 0u;
+    a.vblank_faulted = __atomic_load_n(&st->vblankFaulted, __ATOMIC_RELAXED) ? 1u : 0u;
+    a.vblank_spurious = __atomic_load_n(&st->vblankSpurious, __ATOMIC_RELAXED);
+    a.vblank_irqs = __atomic_load_n(&st->vblankIrqs, __ATOMIC_RELAXED);
     ++a.samples;
     if (a.stage == 1) a.stage = 2;
 }
@@ -232,15 +259,17 @@ bool captureBaselineIfNeeded(StandbyState *st) {
     return true;
 }
 
-// Sends one 4-byte MIPI DCS short write (0 params) in LP mode to both DSI1 (slave) and DSI0 (master),
-// matching msm_dsi_manager_cmd_xfer_trigger() and dsi_cmd_dma_add() on SM8550 DSI 6G v2.7.
-bool sendDualDsiDcsShort(StandbyState *st, uint8_t dcsCmd, bool inVideoMode) {
-    if (!st->dmaBuf || !st->dmaPa) return false;
+// Sends one packet already in the MSM command DMA format (dsi_cmd_dma_add: a 4-byte header, a long packet's payload padded to a
+// multiple of 4) in LP mode to both DSI1 (slave) and DSI0 (master), matching msm_dsi_manager_cmd_xfer_trigger() on SM8550 DSI 6G
+// v2.7. tag names the packet in the audit (the DCS code of a short write).
+bool sendDualDsiPacket(StandbyState *st, const uint8_t *packet, uint32_t bytes, bool inVideoMode, uint8_t tag) {
+    if (!st->dmaBuf || !st->dmaPa || !bytes || (bytes & 3u) || bytes > 1024u) return false;
     const uint64_t t0 = mach_absolute_time();
+    const uint8_t dcsCmd = tag;
 
-    // 1. Pack 4-byte MSM DSI 6G command header word and clean to PoC DRAM.
-    st->dmaBuf[0] = sheng_dsi_pack_dcs_short_u32(0u, dcsCmd, 0, 0u, 1);
-    cleanDmaLine(st->dmaBuf);
+    // 1. Copy the packet into the DMA page and clean it to PoC DRAM, one 64-byte line at a time.
+    memcpy(st->dmaBuf, packet, bytes);
+    for (uint32_t line = 0; line < bytes; line += 64u) cleanDmaLine(reinterpret_cast<const uint8_t *>(st->dmaBuf) + line);
 
     // 2. Ensure LP + FROM_FRAME_BUFFER + CMD_MODE_EN + ENABLE on both links; clear stale CMD_DMA_DONE.
     for (unsigned i = 0; i < 2; ++i) {
@@ -276,7 +305,7 @@ bool sendDualDsiDcsShort(StandbyState *st, uint8_t dcsCmd, bool inVideoMode) {
     for (int i = 1; i >= 0; --i) {
         const uintptr_t va = st->dsi[i].va;
         wr32(va, sheng_dsi_reg_off(SHENG_DSI_XML_DMA_BASE), pa32);
-        wr32(va, sheng_dsi_reg_off(SHENG_DSI_XML_DMA_LEN), 4u);
+        wr32(va, sheng_dsi_reg_off(SHENG_DSI_XML_DMA_LEN), bytes);
         wr32(va, sheng_dsi_reg_off(SHENG_DSI_XML_TRIG_DMA), 1u);
     }
 
@@ -308,6 +337,19 @@ bool sendDualDsiDcsShort(StandbyState *st, uint8_t dcsCmd, bool inVideoMode) {
     IOLog("sheng disp standby: DCS 0x%02x timeout (vid=%u dsi0=%u dsi1=%u %llu us)\n",
           dcsCmd, inVideoMode ? 1u : 0u, done[0] ? 1u : 0u, done[1] ? 1u : 0u, us);
     return false;
+}
+
+// One 4-byte MIPI DCS short write (0 params).
+bool sendDualDsiDcsShort(StandbyState *st, uint8_t dcsCmd, bool inVideoMode) {
+    const uint32_t word = sheng_dsi_pack_dcs_short_u32(0u, dcsCmd, 0, 0u, 1);
+    uint8_t packet[4];
+    memcpy(packet, &word, sizeof packet);
+    return sendDualDsiPacket(st, packet, sizeof packet, inVideoMode, dcsCmd);
+}
+
+// ShengPanelPower.cpp's sender for the cold power-up: LP command mode, both links; 0 when sent.
+int panelSend(void *ctx, const uint8_t *packet, uint32_t bytes) {
+    return sendDualDsiPacket(static_cast<StandbyState *>(ctx), packet, bytes, false, packet[2] & 0x3fu) ? 0 : -1;
 }
 
 void dsiSwReset(StandbyState *st, unsigned i) {
@@ -378,15 +420,87 @@ bool ungateDispCcClocks(StandbyState *st) {
     return allOk;
 }
 
+void mdssVblankIrq(void *ctx) {
+    StandbyState *st = static_cast<StandbyState *>(ctx);
+    if (!st || !st->mdss.va || !st->mdp.va) return;
+    if (__atomic_load_n(&st->vblankSuspended, __ATOMIC_ACQUIRE) != 0u ||
+        __atomic_load_n(&st->vblankFaulted, __ATOMIC_ACQUIRE) != 0u) {
+        return;
+    }
+    const uint32_t mdssSt = rd32(st->mdss.va, SHENG_DISP_MDSS_HW_INTR_STATUS);
+    if ((mdssSt & SHENG_DISP_MDSS_INTR_MDP) == 0u) {
+        if (__atomic_fetch_add(&st->vblankSpurious, 1u, __ATOMIC_RELAXED) > 50000u) {
+            __atomic_store_n(&st->vblankFaulted, 1u, __ATOMIC_RELEASE);
+            wr32(st->mdp.va, SHENG_DISP_MDP_INTR_EN,
+                 rd32(st->mdp.va, SHENG_DISP_MDP_INTR_EN) & ~SHENG_DISP_MDP_IRQ_INTF1_VSYNC);
+        }
+        return;
+    }
+    const uint32_t mdpSt = rd32(st->mdp.va, SHENG_DISP_MDP_INTR_STATUS);
+    if ((mdpSt & SHENG_DISP_MDP_IRQ_INTF1_VSYNC) != 0u) {
+        wr32(st->mdp.va, SHENG_DISP_MDP_INTR_CLEAR, SHENG_DISP_MDP_IRQ_INTF1_VSYNC);
+        __atomic_store_n(&st->lastVblankAbs, mach_absolute_time(), __ATOMIC_RELEASE);
+        __atomic_fetch_add(&st->vblankIrqs, 1ull, __ATOMIC_RELAXED);
+        void (*cb)(void *) = __atomic_load_n(&st->vblankCb, __ATOMIC_ACQUIRE);
+        void *cbCtx = __atomic_load_n(&st->vblankCtx, __ATOMIC_ACQUIRE);
+        if (cb) cb(cbCtx);
+    } else if (__atomic_fetch_add(&st->vblankSpurious, 1u, __ATOMIC_RELAXED) > 50000u) {
+        __atomic_store_n(&st->vblankFaulted, 1u, __ATOMIC_RELEASE);
+        wr32(st->mdp.va, SHENG_DISP_MDP_INTR_EN,
+             rd32(st->mdp.va, SHENG_DISP_MDP_INTR_EN) & ~SHENG_DISP_MDP_IRQ_INTF1_VSYNC);
+    }
+}
+
+void vblankApplyHw(StandbyState *st, bool enable) {
+    if (!st || !st->vblankEnabled || !st->mdp.va) return;
+    if (__atomic_load_n(&st->vblankFaulted, __ATOMIC_ACQUIRE) != 0u) return;
+    const uint32_t cur = rd32(st->mdp.va, SHENG_DISP_MDP_INTR_EN);
+    if (enable) {
+        wr32(st->mdp.va, SHENG_DISP_MDP_INTR_CLEAR, SHENG_DISP_MDP_IRQ_INTF1_VSYNC);
+        wr32(st->mdp.va, SHENG_DISP_MDP_INTR_EN, cur | SHENG_DISP_MDP_IRQ_INTF1_VSYNC);
+    } else {
+        wr32(st->mdp.va, SHENG_DISP_MDP_INTR_EN, cur & ~SHENG_DISP_MDP_IRQ_INTF1_VSYNC);
+        wr32(st->mdp.va, SHENG_DISP_MDP_INTR_CLEAR, SHENG_DISP_MDP_IRQ_INTF1_VSYNC);
+    }
+}
+
+void vblankSuspend(StandbyState *st) {
+    if (!st || !st->vblankEnabled) return;
+    __atomic_store_n(&st->vblankSuspended, 1u, __ATOMIC_RELEASE);
+    if (!st->clocksGated && st->mdp.va) {
+        vblankApplyHw(st, false);
+    }
+}
+
+void vblankResume(StandbyState *st) {
+    if (!st || !st->vblankEnabled) return;
+    __atomic_store_n(&st->vblankSuspended, 0u, __ATOMIC_RELEASE);
+    if (!st->clocksGated && st->mdp.va && __atomic_load_n(&st->vblankWanted, __ATOMIC_ACQUIRE) != 0u) {
+        vblankApplyHw(st, true);
+    }
+}
+
+void restoreDsiVideoRegs(StandbyState *st) {
+    if (!st || !st->baselineSaved) return;
+    for (unsigned i = 0; i < 2; ++i) {
+        if (!st->dsi[i].va) continue;
+        wr32(st->dsi[i].va, sheng_dsi_reg_off(SHENG_DSI_XML_CMD_DMA_CTRL), st->savedDsiCmdDmaCtrl[i]);
+        wr32(st->dsi[i].va, sheng_dsi_reg_off(SHENG_DSI_XML_CTRL), st->savedDsiCtrl[i]);
+    }
+}
+
 // Executes Stage 1C (and Stage 1D if gateClocks) sleep entry without holding st->lock across sleeps.
 bool executeEnterStandby(StandbyState *st, bool gateClocks) {
     if (!captureBaselineIfNeeded(st)) {
         st->audit.last_err = -20;
         return false;
     }
+    vblankSuspend(st);
 
     // 1. Send Dual-DSI LP DCS 0x28 (DISPLAY_OFF) in BLLP -> 50 ms.
     if (!sendDualDsiDcsShort(st, SHENG_MIPI_DCS_SET_DISPLAY_OFF, true)) {
+        restoreDsiVideoRegs(st);
+        vblankResume(st);
         return false;
     }
     IOSleep(50);
@@ -395,6 +509,8 @@ bool executeEnterStandby(StandbyState *st, bool gateClocks) {
     if (!sendDualDsiDcsShort(st, SHENG_MIPI_DCS_ENTER_SLEEP_MODE, true)) {
         // Recover panel visibility before returning failure.
         (void)sendDualDsiDcsShort(st, SHENG_MIPI_DCS_SET_DISPLAY_ON, true);
+        restoreDsiVideoRegs(st);
+        vblankResume(st);
         return false;
     }
     IOSleep(120);
@@ -421,6 +537,8 @@ bool executeEnterStandby(StandbyState *st, bool gateClocks) {
         (void)sendDualDsiDcsShort(st, SHENG_MIPI_DCS_EXIT_SLEEP_MODE, true);
         IOSleep(120);
         (void)sendDualDsiDcsShort(st, SHENG_MIPI_DCS_SET_DISPLAY_ON, true);
+        restoreDsiVideoRegs(st);
+        vblankResume(st);
         return false;
     }
 
@@ -431,6 +549,10 @@ bool executeEnterStandby(StandbyState *st, bool gateClocks) {
     }
     dsiSwReset(st, 0u);
     dsiSwReset(st, 1u);
+
+    // 4b. kern.unixnu_panel_bias_sleep: turn panel bias off once it is in SLEEP_IN and nothing scans out
+    //     (ShengPanelPower.cpp; wake brings the panel up from cold).
+    if (sheng_panel_power_wanted(st->inSystemSleep ? 1 : 0)) (void)sheng_panel_power_off();
 
     // 5. Stage 1D (disp-standby=3): gate active DISP_CC branch clocks (never AHB / MDSS_GDSC).
     if (gateClocks) {
@@ -468,6 +590,12 @@ bool executeExitStandby(StandbyState *st) {
              sheng_dsi_ctrl_for_lp_cmd(st->savedDsiCtrl[i]));
     }
     IODelay(200);
+
+    // 2b. A panel whose bias went off comes up from cold first: rails, reset pulses, init sequence with the DSC picture parameter set
+    //     (ShengPanelPower.cpp, matching nt36532e_prepare); sleep-out and display-on below finish it.
+    if (sheng_panel_power_is_off()) {
+        if (sheng_panel_power_on(panelSend, st) != 0) ok = false;
+    }
 
     // 3. Send Dual-DSI LP DCS 0x11 (SLEEP_OUT) -> 120 ms -> 0x29 (DISPLAY_ON) -> 20 ms.
     if (!sendDualDsiDcsShort(st, SHENG_MIPI_DCS_EXIT_SLEEP_MODE, false)) {
@@ -513,6 +641,7 @@ bool executeExitStandby(StandbyState *st) {
         IOLog("sheng disp standby: INTF restart frame count stalled (fc=%u)\n", fcBefore);
     }
 
+    vblankResume(st);
     // 6. Notify TouchProbe TDDI guard to confirm THP scanning is live.
     if (&sheng_touch_post_display_wake) {
         sheng_touch_post_display_wake();
@@ -644,14 +773,19 @@ void standbyWaitAwakeSlow() {
         thread_block(THREAD_CONTINUE_NULL);
         IOLockLock(st->lock);
     }
+    // A screen already off before the sleep began entered its standby awake: kern.unixnu_panel_bias_sleep=1 takes the bias off now
+    // (the panel is in SLEEP_IN and the worker idle; only the rails and the reset move).
+    if (st->state == SHENG_DISP_STATE_ASLEEP && sheng_panel_power_wanted(1)) (void)sheng_panel_power_off();
     IOLockUnlock(st->lock);
 }
 } // namespace
 
 extern "C" void sheng_display_standby_probe(void) {
     if (__atomic_load_n(&gState, __ATOMIC_ACQUIRE) != nullptr) return;
-    unsigned mode = 0;
-    if (!PE_parse_boot_argn("disp-standby", &mode, sizeof mode) || mode == 0u) return;
+    unsigned mode = 0, vblankEn = 0;
+    (void)PE_parse_boot_argn("disp-standby", &mode, sizeof mode);
+    (void)PE_parse_boot_argn("dpu-vblank", &vblankEn, sizeof vblankEn);
+    if (mode == 0u && vblankEn == 0u) return;
     if (mode > SHENG_DISP_MODE_MAX) mode = SHENG_DISP_MODE_MAX;
 
     StandbyState *st = static_cast<StandbyState *>(IOMallocData(sizeof(StandbyState)));
@@ -667,6 +801,11 @@ extern "C" void sheng_display_standby_probe(void) {
         return;
     }
     if (!mapRegion(st->dispCc, SHENG_DISP_CC_BASE, SHENG_DISP_CC_SIZE)) {
+        st->audit.stage = -2;
+        __atomic_store_n(&gState, st, __ATOMIC_RELEASE);
+        return;
+    }
+    if (!mapRegion(st->mdss, SHENG_DISP_MDSS_BASE, SHENG_DISP_MDSS_SIZE)) {
         st->audit.stage = -2;
         __atomic_store_n(&gState, st, __ATOMIC_RELEASE);
         return;
@@ -706,6 +845,18 @@ extern "C" void sheng_display_standby_probe(void) {
         st->mode = SHENG_DISP_MODE_AUDIT;
         st->audit.last_err = -5;
         IOLog("sheng disp standby: 32-bit MDSS DMA buffer unavailable, falling back to audit mode=1\n");
+    }
+
+    if (vblankEn != 0u && &armcpu_spi_attach && st->mdss.va && st->mdp.va) {
+        // Mask and clear INTF_1 VSYNC before attaching GIC SPI 83 so no IRQ fires until armed.
+        const uint32_t curEn = rd32(st->mdp.va, SHENG_DISP_MDP_INTR_EN);
+        wr32(st->mdp.va, SHENG_DISP_MDP_INTR_EN, curEn & ~SHENG_DISP_MDP_IRQ_INTF1_VSYNC);
+        wr32(st->mdp.va, SHENG_DISP_MDP_INTR_CLEAR, SHENG_DISP_MDP_IRQ_INTF1_VSYNC);
+        if (armcpu_spi_attach(SHENG_DISP_MDSS_GIC_INTID, false, mdssVblankIrq, st, nullptr, nullptr) == 0) {
+            st->vblankEnabled = true;
+            st->audit.vblank_enabled = 1u;
+            IOLog("sheng disp vblank: attached GIC SPI %u (INTF_1 VSYNC)\n", SHENG_DISP_MDSS_GIC_INTID);
+        }
     }
 
     __atomic_store_n(&gState, st, __ATOMIC_RELEASE);
@@ -783,6 +934,9 @@ extern "C" void sheng_display_standby_sleep_quiesce(void) {
         thread_block(THREAD_CONTINUE_NULL);
         IOLockLock(st->lock);
     }
+    // A screen already off before the sleep began entered its standby awake: kern.unixnu_panel_bias_sleep=1 takes the bias off now
+    // (the panel is in SLEEP_IN and the worker idle; only the rails and the reset move).
+    if (st->state == SHENG_DISP_STATE_ASLEEP && sheng_panel_power_wanted(1)) (void)sheng_panel_power_off();
     IOLockUnlock(st->lock);
 }
 
@@ -795,6 +949,30 @@ extern "C" void sheng_display_standby_wake_async(void) {
         thread_wakeup(reinterpret_cast<event_t>(&st->workEvent));
     }
     IOLockUnlock(st->lock);
+}
+
+extern "C" int sheng_dpu_vblank_register(void (*cb)(void *), void *ctx) {
+    StandbyState *st = __atomic_load_n(&gState, __ATOMIC_ACQUIRE);
+    if (!st || !st->vblankEnabled) return -1;
+    __atomic_store_n(&st->vblankCtx, ctx, __ATOMIC_RELEASE);
+    __atomic_store_n(&st->vblankCb, cb, __ATOMIC_RELEASE);
+    return 0;
+}
+
+extern "C" void sheng_dpu_vblank_arm(bool enable) {
+    StandbyState *st = __atomic_load_n(&gState, __ATOMIC_ACQUIRE);
+    if (!st || !st->vblankEnabled) return;
+    const uint32_t want = enable ? 1u : 0u;
+    const uint32_t prev = __atomic_exchange_n(&st->vblankWanted, want, __ATOMIC_ACQ_REL);
+    if (prev == want) return;
+    if (__atomic_load_n(&st->vblankSuspended, __ATOMIC_ACQUIRE) == 0u && !st->clocksGated) {
+        vblankApplyHw(st, enable);
+    }
+}
+
+extern "C" uint64_t sheng_dpu_vblank_last_abs(void) {
+    StandbyState *st = __atomic_load_n(&gState, __ATOMIC_ACQUIRE);
+    return st ? __atomic_load_n(&st->lastVblankAbs, __ATOMIC_ACQUIRE) : 0ull;
 }
 
 extern "C" unsigned sheng_display_standby_diag_row(unsigned index, char *row, unsigned size) {

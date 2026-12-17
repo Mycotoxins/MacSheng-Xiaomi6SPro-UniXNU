@@ -96,7 +96,7 @@ keep.update({'_nw_wifi_control_transport_set', '_nw_wifi_control_attach', '_nw_w
 keep.update({'_nw_wifi_awdl_set_events', '_nw_wifi_awdl_configure', '_nw_wifi_awdl_tx',
              '_nw_wifi_awdl_status_get', '_nw_wifi_awdl_set_chanseq', '_nw_wifi_awdl_sleep_quiesce',
              '_nw_wifi_awdl_tx_action', '_nw_wifi_awdl_set_service_tlvs', '_nw_awdl_diag_rxcfg'})
-keep.update({'_nw_wifi_set_platform', '_nw_wifi_country_get'})
+keep.add('_nw_wifi_set_platform')
 # MHI M3 across platform sleep (WifiNet.cpp, kern.unixnu_wifi_sleep_off >= 2).
 keep.update({'_nw_wifi_m3_request', '_nw_wifi_m3_state'})
 objs = [o for _, o, _ in jobs]

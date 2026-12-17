@@ -59,18 +59,11 @@ SHENG_PM_ENUM {
 
 #undef SHENG_PM_ENUM
 
-// Mach-O weak imports and ELF weak references both permit an absent optional provider.
-#if defined(__APPLE__)
-#define SHENG_PM_IMPORT __attribute__((weak_import))
-#else
-#define SHENG_PM_IMPORT __attribute__((weak))
-#endif
-
 #if defined(SHENG_POWER_POLICY_IMPL)
 #define SHENG_PM_WEAK
 #define SHENG_PM_PRESENT(sym) (1)
 #else
-#define SHENG_PM_WEAK SHENG_PM_IMPORT
+#define SHENG_PM_WEAK __attribute__((weak_import))
 #define SHENG_PM_PRESENT(sym) (&(sym) != 0)
 #endif
 
@@ -90,15 +83,15 @@ void sheng_power_policy_set_mode(uint32_t mode, int from_userspace) SHENG_PM_WEA
 void sheng_power_policy_set_ac(int connected) SHENG_PM_WEAK;
 
 // Weak-import sleep quiesce and runtime actuation hooks provided by board drivers.
-void sheng_cpufreq_sleep_quiesce(void) SHENG_PM_IMPORT;
-void sheng_gpu_sleep_quiesce(void) SHENG_PM_IMPORT;
-void sheng_audio_sleep_quiesce(void) SHENG_PM_IMPORT;
-void sheng_bt_sleep_quiesce(void) SHENG_PM_IMPORT;
-void sheng_backlight_policy_refresh(void) SHENG_PM_IMPORT;
-void sheng_battery_charge_limit_refresh(void) SHENG_PM_IMPORT;
-void sheng_kb_backlight_apply(uint32_t level) SHENG_PM_IMPORT;
-void sheng_led_refresh(void) SHENG_PM_IMPORT;
-void sheng_led_probe(void) SHENG_PM_IMPORT;
+void sheng_cpufreq_sleep_quiesce(void) __attribute__((weak_import));
+void sheng_gpu_sleep_quiesce(void) __attribute__((weak_import));
+void sheng_audio_sleep_quiesce(void) __attribute__((weak_import));
+void sheng_bt_sleep_quiesce(void) __attribute__((weak_import));
+void sheng_backlight_policy_refresh(void) __attribute__((weak_import));
+void sheng_battery_charge_limit_refresh(void) __attribute__((weak_import));
+void sheng_kb_backlight_apply(uint32_t level) __attribute__((weak_import));
+void sheng_led_refresh(void) __attribute__((weak_import));
+void sheng_led_probe(void) __attribute__((weak_import));
 
 // Pure policy validation and evaluation helpers (freestanding, no global state access).
 static inline bool sheng_power_mode_valid(uint32_t mode)
@@ -197,7 +190,6 @@ static inline uint32_t sheng_power_read_led_mode(void)
 }
 
 #undef SHENG_PM_WEAK
-#undef SHENG_PM_IMPORT
 #undef SHENG_PM_PRESENT
 
 #ifdef __cplusplus

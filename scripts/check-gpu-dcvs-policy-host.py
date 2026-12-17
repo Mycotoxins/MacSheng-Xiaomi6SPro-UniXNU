@@ -299,3 +299,4 @@ with tempfile.TemporaryDirectory() as tmp:
     ext_src.write_text(EXTENDED_TEST)
     subprocess.run(COMMON + ["-I", str(PACKAGE), str(ext_src), "-o", str(ext_exe)], check=True)
     subprocess.run([str(ext_exe)], check=True)
+

@@ -25,6 +25,8 @@ extern "C" {
 // ---- KTZ8866A/B WLED backlight driver (I2C 0x11) ----
 // LCD_BIAS_CFG1 (0x09, +/-5.8 V AVDD/AVEE) is intentionally NEVER touched in Stages 1A-1D
 // so the Novatek NT36532E TDDI SRAM and panel registers survive screen-off / SLEEP_IN.
+// The opt-in bias-off standby (TODO-3.3, kern.unixnu_panel_bias_sleep) is ShengPanelPower.cpp's: it cuts the panel's AVDD/AVEE
+// enables after SLEEP_IN and re-initializes the panel from cold on the wake; nothing here or in AppleARMBacklight.cpp changes.
 #define SHENG_KTZ8866_REG_BRT_LSB       0x04u
 #define SHENG_KTZ8866_REG_BRT_MSB       0x05u
 #define SHENG_KTZ8866_REG_BL_EN         0x08u
@@ -53,6 +55,16 @@ static inline uint8_t sheng_ktz8866_bl_en_value(uint8_t initial_reg, int enable)
 #define SHENG_DISP_INTF_LINE_COUNT      0x0b0u
 #define SHENG_DISP_INTF_STATUS          0x26cu
 #define SHENG_DISP_INTF_STATUS_ACTIVE   0x00000001u
+
+// SM8550 MDSS / DPU 9.0 INTF_1 VSYNC interrupt (sm8550.dtsi GIC_SPI 83, mdss.xml +0x10,
+// dpu_hwio.h INTR_EN/STATUS/CLEAR +0x10/+0x14/+0x18, dpu_9_0_sm8550.h INTF_1 intr_vsync bit 27).
+#define SHENG_DISP_MDSS_GIC_INTID       (32u + 83u)
+#define SHENG_DISP_MDSS_HW_INTR_STATUS  0x010u
+#define SHENG_DISP_MDSS_INTR_MDP        (1u << 0)
+#define SHENG_DISP_MDP_INTR_EN          0x010u
+#define SHENG_DISP_MDP_INTR_STATUS      0x014u
+#define SHENG_DISP_MDP_INTR_CLEAR       0x018u
+#define SHENG_DISP_MDP_IRQ_INTF1_VSYNC  (1u << 27)
 
 // SM8550 MDSS SMMU identity-mapped 32-bit DMA range (NativeUfs.cpp bank 3 l1[2..3]).
 #define SHENG_DISP_DMA_IOVA_MIN         UINT64_C(0x80000000)
@@ -378,9 +390,16 @@ struct sheng_disp_standby_audit {
     uint32_t last_wake_ms;
     uint32_t dma_pa;
     uint32_t saved_cbcr_mask;
+    // Hardware DPU VBlank IRQ telemetry
+    uint32_t vblank_enabled;
+    uint32_t vblank_armed;
+    uint32_t vblank_suspended;
+    uint32_t vblank_faulted;
+    uint32_t vblank_spurious;
+    uint64_t vblank_irqs;
 };
 
-enum { SHENG_DISP_STANDBY_DIAG_ROWS = 5 };
+enum { SHENG_DISP_STANDBY_DIAG_ROWS = 6 };
 
 static inline unsigned sheng_disp_standby_format_row(
     const struct sheng_disp_standby_audit *a,
@@ -418,6 +437,11 @@ static inline unsigned sheng_disp_standby_format_row(
             a->intf_stop_fail, a->intf_start_fail, a->clk_gates, a->clk_ungates, a->clk_fail,
             a->consec_timeouts, a->last_err, a->last_dcs_us, a->last_wake_ms,
             a->dma_pa, a->saved_cbcr_mask);
+    } else if (row_index == 5u) {
+        n = snprintf(out, cap,
+            "[disp vblank] en=%u armed=%u susp=%u fault=%u irqs=%llu spur=%u",
+            a->vblank_enabled, a->vblank_armed, a->vblank_suspended, a->vblank_faulted,
+            (unsigned long long)a->vblank_irqs, a->vblank_spurious);
     } else {
         return 0u;
     }
@@ -436,6 +460,9 @@ void sheng_display_standby_wait_awake(void) __attribute__((weak_import));
 void sheng_display_standby_sleep_quiesce(void) __attribute__((weak_import));
 void sheng_display_standby_wake_async(void) __attribute__((weak_import));
 void sheng_touch_post_display_wake(void) __attribute__((weak_import));
+int sheng_dpu_vblank_register(void (*cb)(void *), void *ctx) __attribute__((weak_import));
+void sheng_dpu_vblank_arm(bool enable) __attribute__((weak_import));
+uint64_t sheng_dpu_vblank_last_abs(void) __attribute__((weak_import));
 
 #ifdef __cplusplus
 }
