@@ -57,7 +57,7 @@ for needle in required:
 
 export = (PACKAGE / 'BootDiagExport.c').read_text()
 for needle in ('extern volatile uint32_t native_gpu_llcc[16] __attribute__((weak_import));',
-               'static const char f_llcc[] BL_DC_STR =',
+               'static const char f_llcc[] BDE_DC =',
                '[gpu llcc] en=%u gpu=%u htw=%u'):
     if needle not in export:
         raise SystemExit(f'FAIL: BootDiagExport.c missing {needle!r}')
