@@ -79,13 +79,9 @@ def prepare(source_core, source_uefi, stage):
         clone_at(f"https://github.com/UniXNU/{name}.git", repo, revision)
         if name == "GopFramebuffer":
             apply(repo, "gop-fence.patch")
-        elif name == "ArmCpu":
-            apply(repo, "armcpu-pr10-debugger-wake.patch")
-            apply(repo, "armcpu-pr11-psci-deep-sleep.patch")
         options += ["--local-module", f"driver:{name}={repo}"]
     ath12k = stage / "Ath12kWifi"
     clone_at("https://github.com/UniXNU/Ath12kWifi.git", ath12k, LOCK["ath12k"])
-    apply(ath12k, "ath12k-pr20-mhi-m3.patch")
     options += ["--local-module", f"driver:Ath12kWifi={ath12k}"]
     (stage / "build-inputs.json").write_text(json.dumps({
         "unixnu": str(core / "unixnu"), "options": options, "rustflags": LOCK["rustflags"],

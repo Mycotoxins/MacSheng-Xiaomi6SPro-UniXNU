@@ -6,7 +6,7 @@ This recipe targets macOS 27.3 (`26C5035r`). See the repository
 ## Build inputs
 
 [`lock.json`](lock.json) pins the UniXNU core, board companion components,
-graphics drivers and UEFI. The core baseline is `46e7331`. This includes the
+graphics drivers and UEFI. The core baseline is `036dcad`. This includes the
 graphics revisions associated with UniXNU #351, the session restorer from
 #352, the AppleTopCase prelink root from #355 and the kernel/VM profile from
 #366. UniXNU #354 is not required for this fork's AirDrop implementation.
@@ -20,9 +20,9 @@ stages:
   (`adreno-metal-pr88-caps-selectors.patch`), #89
   (`adreno-metal-pr89-reflection-cache.patch`), and #90
   (`adreno-metal-pr90-sandbox-ir3-cache.patch`).
-- **Sleep / Wi-Fi M3:** ArmCpu #10/#11 (`armcpu-pr10-debugger-wake.patch`,
-  `armcpu-pr11-psci-deep-sleep.patch`) and Ath12kWifi #20
-  (`ath12k-pr20-mhi-m3.patch`).
+- **Sleep / Wi-Fi M3 / Display VBlank:** ArmCpu #10/#11 (`d606344`),
+  Ath12kWifi #18/#20 (`9b1a49c`), GopFramebuffer #16 (`85d0873`), and
+  QcaBluetooth #7 (`745fa87`) are now pinned directly from upstream `main`.
 
 Use Python 3.12 to check the source revisions and prepare the build
 inputs. The optional staging step applies the patches in a separate

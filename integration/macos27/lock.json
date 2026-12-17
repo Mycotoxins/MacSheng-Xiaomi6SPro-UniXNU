@@ -1,5 +1,5 @@
 {
-  "core": "46e733132a52b16fb92f12802cfbe244814e6f2b",
+  "core": "036dcadd70df455e3682e9b2e90e3e4646d1bdb5",
   "uefi": "54b23397f7fb41c590f22d7f6891f1584f42fe77",
   "prs": {
     "324": "c385e25e4f6588e25ec745429eb962460412e4f6",
@@ -14,10 +14,10 @@
     "kits/XnuPrelink": "cece654a0d2eb258acd6ec0d221ff0ccf7a47b64"
   },
   "companions": {
-    "ArmCpu": "071fc8efce52268918ce8d839c6a2721ab3d8bbf",
-    "GopFramebuffer": "f39d82b40cab5a77c9f54c78585e58a6b46dc28e",
-    "QcaBluetooth": "34db3aed7a73ccc3834c2b5b413c2ad053065487"
+    "ArmCpu": "d60634489d2e9d03c9dd9b6ed3f86b78716769ca",
+    "GopFramebuffer": "85d08736a8c1015dfd031723e4c70ed682d20f7d",
+    "QcaBluetooth": "745fa8722f8c65e7f63bdd84e4158e7d58d7bfcd"
   },
-  "ath12k": "9f32a5e3ea0f67072be63605d5d1c45edfe0416e",
+  "ath12k": "9b1a49c5b6590898cdbc332803669d9592a8a15f",
   "rustflags": "-C llvm-args=-enable-machine-outliner=never"
 }
