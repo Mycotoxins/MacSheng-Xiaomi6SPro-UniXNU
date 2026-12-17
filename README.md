@@ -128,3 +128,10 @@ UNIXNU_UNIQUE_CHIP_ID=<8 hex digits> scripts/package.sh --os 27 --uefi ../uefi-s
 
 See the [packaging script](https://unixnu.com/porting/packaging) page for the
 fixed steps, the board.toml keys and the verification the run performs.
+
+## Acknowledgements
+
+Thanks to the upstream maintainers and community projects whose work made this fork possible:
+
+- **[UniXNU](https://github.com/UniXNU)** (`UniXNU/UniXNU-sheng`, `UniXNU/UniXNU`, `UniXNU/uefi-sheng`, `UniXNU/UniXNU-sm8550-common`, `UniXNU/Adreno740`, `UniXNU/AdrenoMetal`, `UniXNU/Ath12kWifi`, `UniXNU/RamBlock`, `UniXNU/GopFramebuffer`) — upstream kernel, UEFI, SM8550/`sheng` platform drivers (including WN8030 keyboard cover backlight support), `RamBlock#7`, and `Adreno740#34`.
+- **[zus12873/unixnu-huanmeng](https://github.com/zus12873/unixnu-huanmeng)** — referenced and ported the 4-byte `Apps.app` `text_fixups` patch (`dyld_shared_cache_arm64e.11,7389ac4,cbce2794,7bd32294`), the `PasswordBreachAgent` disablement workaround, and upstream PR tracking references (`RamBlock#7`, `Adreno740#34`).

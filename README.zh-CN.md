@@ -93,3 +93,10 @@ UNIXNU_UNIQUE_CHIP_ID=<8 hex digits> scripts/package.sh --os 27 --uefi ../uefi-s
 - `--check`在依赖准备、构建前检查及补丁应用后停止。若源码已在本地固定版本，`--no-deps`可跳过获取源码。
 
 有关固定构建步骤、`board.toml`配置项和构建过程中的验证，请参阅[打包脚本](https://unixnu.com/porting/packaging)页面。
+
+## 致谢
+
+感谢以下上游项目与社区仓库的开源贡献，本分支的移植与多项修复均受益于它们的工作：
+
+- **[UniXNU](https://github.com/UniXNU)**（`UniXNU/UniXNU-sheng`、`UniXNU/UniXNU`、`UniXNU/uefi-sheng`、`UniXNU/UniXNU-sm8550-common`、`UniXNU/Adreno740`、`UniXNU/AdrenoMetal`、`UniXNU/Ath12kWifi`、`UniXNU/RamBlock`、`UniXNU/GopFramebuffer`）——提供核心 XNU 移植、UEFI、SM8550/`sheng` 平台与外设驱动（含小米妙控键盘 WN8030 背光支持）、`RamBlock#7` 及 `Adreno740#34`。
+- **[zus12873/unixnu-huanmeng](https://github.com/zus12873/unixnu-huanmeng)**——借鉴并移植了 `Apps.app` 4 字节 `text_fixups` 修复（`dyld_shared_cache_arm64e.11,7389ac4,cbce2794,7bd32294`）、`PasswordBreachAgent` 禁用方案，以及上游 PR 跟踪参考（`RamBlock#7`、`Adreno740#34`）。
