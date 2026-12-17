@@ -17,8 +17,7 @@
     "ArmCpu": "d60634489d2e9d03c9dd9b6ed3f86b78716769ca",
     "GopFramebuffer": "85d08736a8c1015dfd031723e4c70ed682d20f7d",
     "QcaBluetooth": "745fa8722f8c65e7f63bdd84e4158e7d58d7bfcd",
-    "RamBlock": "847e7207056bd9d2b93543b43cc272fdf6ebf57d",
-    "Adreno740": "fabdf173f4de125f4e5d09c961539658694e95f6"
+    "RamBlock": "847e7207056bd9d2b93543b43cc272fdf6ebf57d"
   },
   "ath12k": "9b1a49c5b6590898cdbc332803669d9592a8a15f",
   "rustflags": "-C llvm-args=-enable-machine-outliner=never"

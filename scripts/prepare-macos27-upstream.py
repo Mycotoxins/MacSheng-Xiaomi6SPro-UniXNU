@@ -73,14 +73,17 @@ def prepare(source_core, source_uefi, stage):
     apply(metal, "adreno-metal-pr88-caps-selectors.patch")
     apply(metal, "adreno-metal-pr89-reflection-cache.patch")
     apply(metal, "adreno-metal-pr90-sandbox-ir3-cache.patch")
+    git(core, "submodule", "update", "--init", "--depth=1", "--", "drivers/Adreno740")
+    adreno = core / "drivers/Adreno740"
+    require_equal(git(adreno, "rev-parse", "HEAD"), LOCK["core_modules"]["drivers/Adreno740"],
+                  "Adreno740 checkout before bounded snapshot patch")
+    apply(adreno, "adreno740-pr34-bounded-snapshot.patch")
     options = ["--device", str(DEVICE), "--os", "macos-27.3-26C5035r", "--uefi", str(uefi)]
     for name, revision in LOCK["companions"].items():
         repo = stage / name
         clone_at(f"https://github.com/UniXNU/{name}.git", repo, revision)
         if name == "GopFramebuffer":
             apply(repo, "gop-fence.patch")
-        elif name == "Adreno740":
-            apply(repo, "adreno740-pr34-bounded-snapshot.patch")
         options += ["--local-module", f"driver:{name}={repo}"]
     ath12k = stage / "Ath12kWifi"
     clone_at("https://github.com/UniXNU/Ath12kWifi.git", ath12k, LOCK["ath12k"])
