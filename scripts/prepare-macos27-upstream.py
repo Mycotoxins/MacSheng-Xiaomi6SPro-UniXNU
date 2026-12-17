@@ -79,6 +79,8 @@ def prepare(source_core, source_uefi, stage):
         clone_at(f"https://github.com/UniXNU/{name}.git", repo, revision)
         if name == "GopFramebuffer":
             apply(repo, "gop-fence.patch")
+        elif name == "Adreno740":
+            apply(repo, "adreno740-pr34-bounded-snapshot.patch")
         options += ["--local-module", f"driver:{name}={repo}"]
     ath12k = stage / "Ath12kWifi"
     clone_at("https://github.com/UniXNU/Ath12kWifi.git", ath12k, LOCK["ath12k"])

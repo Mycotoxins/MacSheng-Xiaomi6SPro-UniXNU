@@ -29,7 +29,7 @@
 | 问题 | 当前状态 |
 | --- | --- |
 | 微信输入法 | **未修复。** 补齐输入源登记仍不能解决日常使用中的问题；微信输入法弹出或更新候选窗会触发 `WindowServer` `display 1` 约 6 秒的显示 fence 超时导致全局卡顿。 |
-| Apps 网格不显示第三方应用 | **未修复。** 第三方应用可以通过 Spotlight 搜到，但仍可能不显示在 Apps 网格。 |
+| Apps 网格不显示第三方应用 | **已在 `board.toml` 接入修补（待下次重编镜像验证）。** 已引入 `unixnu-huanmeng` 的 4 字节 `text_fixups`（将 `AppPredictionClient` 的 `URLByStandardizingPath` 重定向至 `URLByResolvingSymlinksInPath`）。 |
 | 系统睡眠与唤醒 | 当前配置下系统睡眠不可用。熄屏待机不等于系统睡眠。 |
 | 隔空投送首次配对 | 首次配对可能卡在验证码确认。反向传输尚未验证。 |
 | iPhone 镜像 | 尚未验证；不是隔空投送，也不是隔空播放。 |
@@ -49,6 +49,7 @@
 | 键盘盖 | 合入[上游PR #179](https://github.com/UniXNU/UniXNU-sheng/pull/179)，提供原生 `AppleMultitouchTrackpadHIDEventDriver`（`AppleTopCaseDriverV2`）和 `AppleMultitouchDevice` 多点触控板支持，并保留首轮认证请求合并修复。 |
 | 音频 | 合入[上游PR #182](https://github.com/UniXNU/UniXNU-sheng/pull/182)，提供低延迟 CoreAudio 音频服务与 HAL 插件（默认 `Speaker` 48 kHz 双声道输出 / 单声道输入）。 |
 | 电源与显示 | 合入[上游PR #183](https://github.com/UniXNU/UniXNU-sheng/pull/183)的显示待机、PSCI 深度睡眠增量与 Wi‑Fi M3 准备，并配套集成 `UniXNU` #372–#373、`AdrenoMetal` #87–#90、`ArmCpu` #10–#11 与 `Ath12kWifi` #20 上游补丁。 |
+| 存储、GPU 与体验跟进 | 固定 `RamBlock` PR #7（`847e720`，4 MiB / 流水读），暂存 `Adreno740` PR #34（`snapshot()` IB 扫描上限），在 `board.toml` 接入 `Apps.app` 4 字节 `text_fixups`，并在实机禁用 `PasswordBreachAgent` 消除开机空载高 CPU 与偷跑流量。 |
 
 启动镜像必须与已安装的macOS根卷及其Data种子配套。请使用匹配的UEFI和你自己的构建输入。设备专用镜像包含平台种子，保存在此公开分支之外。[移植记录](porting.toml)列出了各子系统的证据和测试范围。
 

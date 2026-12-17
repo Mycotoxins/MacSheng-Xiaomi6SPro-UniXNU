@@ -36,7 +36,7 @@ Scope: China-market 12 GiB `sheng`, macOS 27.3 (`26C5035r`).
 | Issue | Current status |
 | --- | --- |
 | WeChat Input / WeType | **Not fixed.** Input-source registration alone does not resolve the issue in normal use; ordering or updating the WeType candidate window triggers a ~6 s `WindowServer` `display 1` swap-fence timeout. |
-| Apps grid missing third-party apps | **Not fixed.** Third-party apps can appear in Spotlight search while missing from the Apps grid. |
+| Apps grid missing third-party apps | **Patched in `board.toml` (pending next image rebuild/boot).** Added the 4-byte `text_fixups` redirect (`URLByStandardizingPath` → `URLByResolvingSymlinksInPath` in `AppPredictionClient`) from `unixnu-huanmeng`. |
 | System sleep and wake | System sleep is not functional in this configuration. Display standby is separate. |
 | AirDrop first pairing | First-time pairing can stall at code confirmation. Reverse-direction transfers are not verified. |
 | iPhone Mirroring | Not verified; distinct from AirDrop and AirPlay. |
@@ -57,6 +57,7 @@ and the [detailed issue record](docs/macos27-known-issues.md).
 | Keyboard cover | Integrates [upstream PR #179](https://github.com/UniXNU/UniXNU-sheng/pull/179) for native `AppleMultitouchTrackpadHIDEventDriver` (`AppleTopCaseDriverV2`) and `AppleMultitouchDevice` multitouch support, while preserving startup cover-auth request coalescing. |
 | Audio | Integrates [upstream PR #182](https://github.com/UniXNU/UniXNU-sheng/pull/182) for low-latency CoreAudio (`ShengAudioPlugIn` / `ShengAudioService`, default `Speaker` 2ch out / 1ch in at 48 kHz). |
 | Power and display | Integrates [upstream PR #183](https://github.com/UniXNU/UniXNU-sheng/pull/183) for display standby, PSCI sleep incremental support, and Wi-Fi M3 preparation, alongside staged `UniXNU` #372–#373, `AdrenoMetal` #87–#90, `ArmCpu` #10–#11, and `Ath12kWifi` #20 patches. |
+| Storage, GPU & UX follow-ups | Pins `RamBlock` PR #7 (`847e720`, 4 MiB / pipelined `readv`), stages `Adreno740` PR #34 (bounded `snapshot()` IB scan), adds the `Apps.app` 4-byte `text_fixups` entry in `board.toml`, and documents disabling `PasswordBreachAgent` (`PasswordBreachDetectionOn=0` + `launchctl disable`) to eliminate boot-time CPU/traffic waste. |
 
 The boot image must match the installed macOS root and its Data seed. Build
 with the matching UEFI and your own inputs. Device-specific images include the
