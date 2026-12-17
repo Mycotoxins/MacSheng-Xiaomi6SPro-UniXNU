@@ -12,7 +12,7 @@ branch builds every OS profile; `--os 17|26|27` picks the target (the 27
 profile is the one under active maintenance).
 
 The comparison below uses
-[`UniXNU/UniXNU-sheng`](https://github.com/UniXNU/UniXNU-sheng) at `639d6a0`
+[`UniXNU/UniXNU-sheng`](https://github.com/UniXNU/UniXNU-sheng) at `d2e65cc`
 as its upstream baseline.
 
 ## Fixed problems on macOS 27.3
@@ -27,6 +27,9 @@ Scope: China-market 12 GiB `sheng`, macOS 27.3 (`26C5035r`).
 | AirDrop could not discover the tablet | Corrected Wi-Fi P2P request routing and AWDL activation. | iPhone discovery and file transfer to the tablet work. |
 | Weather quit when loading its animated background | Weather's background layer falls back to a supported SDR pixel format. | Weather opens and displays normally without crashing. |
 | App Store / Apple ID | FairPlay / VMM-hide process filtering and compatibility support. | App Store sign-in, app downloads and installation work. |
+| Build/test regressions after syncing upstream `d2e65cc` and `Ath12kWifi 9b1a49c` | Dropped the removed `nw_wifi_country_get()` fallback in `package/WifiAwdl.cpp` and fixed the `BL_DC_STR` → `BDE_DC` typo in `scripts/check-gpu-power-host.py`. | Local ARM64e image builds, boots on hardware, and passes host tests. |
+| Adreno 740 GPU (`NativeAdrenoMetal`) WebGL verification | Enabled `NativeAdrenoMetal` with SM8550 GPU DCVS and LLCC (`gpu-metal=1`, `gpu-dcvs=1`). | WebGL Aquarium reached 60 fps (1,000 fish), 33 fps (5,000), and 21 fps (10,000); DCVS scaled `level=1` → `level=8` (`busy=99%`, `failed=0`), LLCC `fail=0`. |
+| Post-boot occasional Wi-Fi high latency / slow throughput | Verified proxies (`Clash Verge` and system Wi-Fi proxies) were off; rebooting the tablet cleared the degraded link state. | Network speed and internet access recovered normally after a reboot. |
 
 ## Known issues
 
@@ -37,6 +40,9 @@ Scope: China-market 12 GiB `sheng`, macOS 27.3 (`26C5035r`).
 | System sleep and wake | System sleep is not functional in this configuration. Display standby is separate. |
 | AirDrop first pairing | First-time pairing can stall at code confirmation. Reverse-direction transfers are not verified. |
 | iPhone Mirroring | Not verified; distinct from AirDrop and AirPlay. |
+| Safari video playback | **Not fixed.** Hardware video decode (Venus/Iris/AppleAVD) is not enabled in this build (only host register simulation exists); combined with FairPlay/EME limits, Safari video playback fails. |
+| iOS/iPadOS App Store wrapped apps | **Not fixed.** App Store iOS bundles (e.g. `Carrot4-mobile.app` under `Wrapper/`) fail at `launchd` spawn (`RBSRequestErrorDomain Code=5` / `NSPOSIXErrorDomain Code=153`) before GPU/Metal init (`kern.unixnu_fairplay_diag` reports `last_unsupported_selector=0x89c`). Native macOS apps and WebGL work. |
+| Occasional Wi-Fi high latency after boot | **Workaround: reboot.** A single boot occasionally exhibited 400–800 ms LAN ping and ~130–150 KB/s throughput even with all proxies disabled; rebooting restored normal speed. |
 
 See the [macOS integration and test notes](integration/macos27/README.md)
 and the [detailed issue record](docs/macos27-known-issues.md).
