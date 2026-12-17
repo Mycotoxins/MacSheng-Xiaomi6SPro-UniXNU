@@ -30,19 +30,22 @@ Scope: China-market 12 GiB `sheng`, macOS 27.3 (`26C5035r`).
 | Build/test regressions after syncing upstream `d2e65cc` and `Ath12kWifi 9b1a49c` | Dropped the removed `nw_wifi_country_get()` fallback in `package/WifiAwdl.cpp` and fixed the `BL_DC_STR` → `BDE_DC` typo in `scripts/check-gpu-power-host.py`. | Local ARM64e image builds, boots on hardware, and passes host tests. |
 | Adreno 740 GPU (`NativeAdrenoMetal`) WebGL verification | Enabled `NativeAdrenoMetal` with SM8550 GPU DCVS and LLCC (`gpu-metal=1`, `gpu-dcvs=1`). | WebGL Aquarium reached 60 fps (1,000 fish), 33 fps (5,000), and 21 fps (10,000); DCVS scaled `level=1` → `level=8` (`busy=99%`, `failed=0`), LLCC `fail=0`. |
 | Post-boot occasional Wi-Fi high latency / slow throughput | Verified proxies (`Clash Verge` and system Wi-Fi proxies) were off; rebooting the tablet cleared the degraded link state. | Network speed and internet access recovered normally after a reboot. |
+| `Apps.app` missing third-party apps and Safari | Added the 4-byte `text_fixups` patch (`dyld_shared_cache_arm64e.11,7389ac4,cbce2794,7bd32294`) in `board.toml` and ADT `/chosen/text-fixups` (`URLByStandardizingPath` -> `URLByResolvingSymlinksInPath` in `AppPredictionClient`). | Verified on hardware: `Apps.app` displays third-party apps and Safari normally. |
+| Xiaomi Magic Keyboard (WN8030) backlight off by default | Added `keyboard-backlight=30` boot-arg and `scripts/sheng-ctl.sh` for interactive runtime tuning of `kern.unixnu_kb_backlight`, power/sleep/UFS/Wi-Fi sysctls, and live hardware telemetry. | Permanently flashed to `boot_a`; keyboard lights up at 30% on boot, turns off on lid close/tablet mode, and adjusts live. |
+| Upstream `RamBlock#7`, `Adreno740#34`, and `PasswordBreachAgent` | Pinned `RamBlock 847e720`, applied `Adreno740` PR #34 bounded snapshot patch in-place inside `drivers/Adreno740`, and disabled `PasswordBreachAgent` persistently in user space. | Clean ARM64e rebuild, repack, and permanent `boot_a` boot verified. |
 
 ## Known issues
 
 | Issue | Current status |
 | --- | --- |
 | WeChat Input / WeType | **Not fixed.** Input-source registration alone does not resolve the issue in normal use; ordering or updating the WeType candidate window triggers a ~6 s `WindowServer` `display 1` swap-fence timeout. |
-| Apps grid missing third-party apps | **Patched in `board.toml` (pending next image rebuild/boot).** Added the 4-byte `text_fixups` redirect (`URLByStandardizingPath` → `URLByResolvingSymlinksInPath` in `AppPredictionClient`) from `unixnu-huanmeng`. |
 | System sleep and wake | System sleep is not functional in this configuration. Display standby is separate. |
 | AirDrop first pairing | First-time pairing can stall at code confirmation. Reverse-direction transfers are not verified. |
 | iPhone Mirroring | Not verified; distinct from AirDrop and AirPlay. |
 | Safari video playback | **Not fixed.** Hardware video decode (Venus/Iris/AppleAVD) is not enabled in this build (only host register simulation exists); combined with FairPlay/EME limits, Safari video playback fails. |
 | iOS/iPadOS App Store wrapped apps | **Not fixed.** App Store iOS bundles (e.g. `Carrot4-mobile.app` under `Wrapper/`) fail at `launchd` spawn (`RBSRequestErrorDomain Code=5` / `NSPOSIXErrorDomain Code=153`) before GPU/Metal init (`kern.unixnu_fairplay_diag` reports `last_unsupported_selector=0x89c`). Native macOS apps and WebGL work. |
 | Occasional Wi-Fi high latency after boot | **Workaround: reboot.** A single boot occasionally exhibited 400–800 ms LAN ping and ~130–150 KB/s throughput even with all proxies disabled; rebooting restored normal speed. |
+| Keyboard backlight macOS UI / hotkeys | **Not wired.** Hardware backlight works via `keyboard-backlight` boot-arg and `kern.unixnu_kb_backlight` (`0..100`, or `scripts/sheng-ctl.sh`), but is not yet bound to macOS Control Center / brightness keys; sysctl reads `0` until first written even when lit via boot-arg, and the mic-mute LED is not synced. |
 
 See the [macOS integration and test notes](integration/macos27/README.md)
 and the [detailed issue record](docs/macos27-known-issues.md).

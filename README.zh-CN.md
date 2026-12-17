@@ -23,19 +23,22 @@
 | 同步上游 `d2e65cc` 与 `Ath12kWifi 9b1a49c` 后的编译/测试回归 | 移除 `package/WifiAwdl.cpp` 中上游已删除的 `nw_wifi_country_get()` 回退调用，修正 `scripts/check-gpu-power-host.py` 中的 `BL_DC_STR` → `BDE_DC` 拼写错误。 | 本地 ARM64e 镜像编译、主机测试及真机启动均通过。 |
 | Adreno 740 GPU（`NativeAdrenoMetal`）WebGL 实机验证 | 启用 `NativeAdrenoMetal`、SM8550 GPU DCVS 动态调频与 LLCC 缓存（`gpu-metal=1`、`gpu-dcvs=1`）。 | WebGL Aquarium 实测 1000 条鱼 60 fps、5000 条 33 fps、10000 条 21 fps；DCVS 由 `level=1` 自动升至 `level=8`（`busy=99%`、`failed=0`），LLCC 零报错。 |
 | 单次开机偶发 Wi‑Fi 高延迟/网速慢 | 排查并关闭 Clash Verge 与全部系统代理后确认非代理问题；重启平板后恢复。 | 重启后网络恢复正常，可正常上网。 |
+| `Apps.app` 不显示第三方应用与 Safari | 在 `board.toml` 与 ADT `/chosen/text-fixups` 接入 4 字节补丁（`dyld_shared_cache_arm64e.11,7389ac4,cbce2794,7bd32294`），将 `AppPredictionClient` 的 `URLByStandardizingPath` 重定向为 `URLByResolvingSymlinksInPath`。 | 实机验证 `Apps.app` 正常显示第三方应用与 Safari。 |
+| 小米妙控键盘（WN8030）默认背光不亮 | 写入启动参数 `keyboard-backlight=30` 并新增运行态调参/诊断脚本 `scripts/sheng-ctl.sh`（封装 `kern.unixnu_kb_backlight` 及 14 项 `kern.unixnu_*` 调优参数）。 | 永久刷入 `boot_a` 后开机自动 30% 亮灯，合盖/翻折自动熄灭，运行时可随时调节。 |
+| 上游 `RamBlock#7`、`Adreno740#34` 与 `PasswordBreachAgent` | 锁定 `RamBlock 847e720`、在 `drivers/Adreno740` 子模块就地打入 PR #34 有界诊断快照补丁，并在平板用户态通过 `defaults` + `launchctl disable/bootout` 禁用 `PasswordBreachAgent`。 | 增量编译打包通过，永久刷入 `boot_a` 稳定运行。 |
 
 ## 已知问题
 
 | 问题 | 当前状态 |
 | --- | --- |
 | 微信输入法 | **未修复。** 补齐输入源登记仍不能解决日常使用中的问题；微信输入法弹出或更新候选窗会触发 `WindowServer` `display 1` 约 6 秒的显示 fence 超时导致全局卡顿。 |
-| Apps 网格不显示第三方应用 | **已在 `board.toml` 接入修补（待下次重编镜像验证）。** 已引入 `unixnu-huanmeng` 的 4 字节 `text_fixups`（将 `AppPredictionClient` 的 `URLByStandardizingPath` 重定向至 `URLByResolvingSymlinksInPath`）。 |
 | 系统睡眠与唤醒 | 当前配置下系统睡眠不可用。熄屏待机不等于系统睡眠。 |
 | 隔空投送首次配对 | 首次配对可能卡在验证码确认。反向传输尚未验证。 |
 | iPhone 镜像 | 尚未验证；不是隔空投送，也不是隔空播放。 |
 | Safari 视频播放 | **未修复。** 当前构建未启用高通硬件视频解码（Venus/Iris/AppleAVD，仅主机寄存器模拟），叠加 FairPlay/EME 限制，Safari 播放视频会失败。 |
 | iOS/iPadOS App Store 封装应用 | **未修复。** App Store 下载的 iOS 封装包（如 `Carrot4-mobile.app` / `Wrapper/`）在 `launchd` 拉起阶段即报错 `RBSRequestErrorDomain Code=5` / `NSPOSIXErrorDomain Code=153`，未进入 GPU/Metal 初始化（`kern.unixnu_fairplay_diag` 记录 `last_unsupported_selector=0x89c`）。原生 macOS 应用与 WebGL 正常。 |
 | 开机后偶发 Wi‑Fi 高延迟 | **规避：重启即可恢复。** 单次启动后偶发 2.4 GHz 下局域网延迟 400–800 ms、吞吐约 130–150 KB/s（与代理无关），重启平板后恢复正常。 |
+| 键盘背光系统 UI / 快捷键联动 | **未接入。** 目前通过 `keyboard-backlight` 启动参数与 `kern.unixnu_kb_backlight`（或 `scripts/sheng-ctl.sh`）调节；开机未手动写 sysctl 前读数显示 `0`（实际按启动参数亮起），尚未接入 macOS 控制中心滑块或快捷键，麦克风静音灯未同步。 |
 
 详见[构建与验证记录](integration/macos27/README.md)和[已知问题详单](docs/macos27-known-issues.zh-CN.md)。
 
