@@ -284,6 +284,31 @@ def patch_wifi(files, root):
     if block.endswith(cleanup):
         end = cleanup + end
         block = block.removesuffix(cleanup)
+    # ShengUfs d5fd32b and newer already perform the per-page ATOS walk, but
+    # publish the Wi-Fi DMA window even when that walk finds faults. Keep the
+    # 12 GiB port's fail-closed behaviour by gating publication on the same
+    # check instead of asserting on the removed older anchor.
+    newer_check = 'uint32_t tested = 0, faults = 0, wrong = 0, first = 0;'
+    newer_close = '      }\n      // SM8550 pcie@1c00000 is hardware dma-coherent'
+    newer_tail = '\n      native_ufs_extra_iova = kExtraIova;'
+    if (
+        newer_check in block
+        and 'if (native_ufs_extra_atos[3] == 0) native_ufs_extra_atos[3] = first;' in block
+        and 'static_cast<uint64_t> (kExtraBlocks) * kBlock / 4096' not in block
+        and 'if (attr == 1 || dmaWc != 0) {' in block
+        and 'uint32_t tested = 0, faults = 0, wrong = 0, failure = 0;' not in block
+    ):
+        assert block.count(newer_close) == 1, f'{path}: unexpected newer Wi-Fi check layout'
+        assert block.endswith(newer_tail), f'{path}: unexpected newer Wi-Fi publication tail'
+        updated = block.replace(
+            newer_close,
+            '        if (tested == kExtraBlocks * kBlock / 4096 && !faults && !wrong && native_ufs_extra_atos[3] == 0) {\n'
+            '      // SM8550 pcie@1c00000 is hardware dma-coherent',
+            1,
+        )
+        updated = updated[:-len(newer_tail)] + newer_tail + '\n        }\n      }'
+        edit(files, path, begin + block + end, begin + updated + end)
+        return
     publish_anchor = '      // The CPU reaches the buffer through a second mapping'
     atos = r'''      constexpr uint32_t expectedPages = kExtraBlocks * kBlock / 4096;
       uint32_t tested = 0, faults = 0, wrong = 0, failure = 0;
